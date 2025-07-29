@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Fire Station Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    body {
+      background: #f8f9fa;
+      padding: 0;
+      margin: 0;
+    }
+    .navbar {
+      background: linear-gradient(to right, #ff5858, #f8d957);
+    }
+    .dashboard {
+      display: flex;
+      flex-wrap: wrap;
+      height: 100vh;
+    }
+    .left-panel {
+      width: 100%;
+      max-width: 50%;
+      overflow-y: auto;
+      padding: 20px;
+      border-right: 1px solid #ccc;
+      background: #ffffff;
+    }
+    .right-panel {
+      flex: 1;
+      height: 100%;
+    }
+    .report-card {
+      border: 1px solid #ddd;
+      padding: 15px;
+      border-radius: 10px;
+      margin-bottom: 15px;
+      background-color: #fefefe;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+    .card-title {
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+
+<!-- NAVBAR -->
+<nav class="navbar navbar-expand-lg navbar-light px-4">
+  <a class="navbar-brand fw-bold text-dark" href="#">🚒 Fire Station</a>
+  <div class="ms-auto">
+    <a href="{% url 'fire_change_password' %}" class="btn btn-outline-dark me-2">Change Password</a>
+    <a href="{% url 'fire_logout' %}" class="btn btn-dark">Logout</a>
+  </div>
+</nav>
+
+<!-- DASHBOARD -->
+<div class="dashboard">
+  <!-- LEFT PANEL: ASSIGNED REPORTS -->
+  <div class="left-panel">
+    <h4 class="mb-3 text-danger fw-bold">Assigned Fire Reports</h4>
+    {% for report in reports %}
+    <div class="report-card">
+      <p class="card-title">{{ report.description }}</p>
+   <strong>Location:</strong> {{ report.location.address }}<br>
+  <a href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}" 
+     target="_blank" 
+     class="btn btn-sm btn-outline-primary ms-2">
+    📍 View on Map
+  </a>
+</p>
+      <p class="mb-1"><strong>Status:</strong> {{ report.status|title }}</p>
+
+      <form method="POST" action="{% url 'update_status' %}">
+        {% csrf_token %}
+        <input type="hidden" name="report_id" value="{{ report.id }}">
+        <div class="input-group mt-2">
+          <select name="status" class="form-select" required>
+            <option disabled selected>Change Status</option>
+            <option value="accepted">Accepted</option>
+            <option value="completed">Completed</option>
+            <option value="fraud">Fraud</option>
+          </select>
+          <button class="btn btn-outline-danger" type="submit">Update</button>
+        </div>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- RIGHT PANEL: LEAFLET MAP -->
+  <div class="right-panel" id="map"></div>
+</div>
+
+<!-- Leaflet Scripts -->
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", function() {
+    const map = L.map('map').setView([23.6850, 90.3563], 7); // centered on Bangladesh
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors'
+    }).addTo(map); #adds open street map free map base layer
+
+    const reports = [ //js array
+      {% for report in reports %}
+        {% if report.status != 'completed' and report.status != 'fraud' %}
+          {
+            id: {{ report.id }},
+            lat: {{ report.location.latitude }},
+            lng: {{ report.location.longitude }},
+            desc: `{{ report.description|escapejs }}`,
+            address: `{{ report.location.address|escapejs }}`, //escapejs used for text fields otherwise js breaks,map crash
+            status: `{{ report.status|escapejs }}`
+          },
+        {% endif %}
+      {% endfor %}
+    ];
+
+    reports.forEach(report => {
+      const marker = L.marker([report.lat, report.lng]).addTo(map);
+      const popupContent = `
+        <div>
+          <strong>${report.desc}</strong><br/>
+          <small>${report.area}, ${report.city}</small><br/>
+          <em>Status: ${report.status}</em>
+        </div>
+      `;
+      marker.bindPopup(popupContent);
+    });
+  });
+</script>
+
+</body>
+</html>
