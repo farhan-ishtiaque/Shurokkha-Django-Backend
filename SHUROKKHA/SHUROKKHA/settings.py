@@ -159,3 +159,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+
+CSRF_TRUSTED_ORIGINS = [
+    "https://textbook-tackle-recorded-overhead.trycloudflare.com",  # Replace with your current tunnel domain
+]
+
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'

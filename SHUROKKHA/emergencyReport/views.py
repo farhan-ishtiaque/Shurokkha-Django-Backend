@@ -5,6 +5,12 @@ from firestation.models import FireStation
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth import get_user_model
 from geopy.distance import distance as geopy_distance
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from rest_framework import status
+from app_auth.models import AppUserToken
+from .models import FireReport, Location
+from django.core.exceptions import ObjectDoesNotExist
 
 @csrf_exempt
 def create_fire_report(request):
@@ -83,3 +89,45 @@ def create_fire_report(request):
 
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=400)
+
+
+
+
+
+@api_view(['POST'])
+def submit_fire_report(request):
+    token_key = request.headers.get('Authorization')
+    if not token_key:
+        return Response({'error': 'Authorization token missing'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    try:
+        token = AppUserToken.objects.get(key=token_key)
+        user = token.user
+    except ObjectDoesNotExist:
+        return Response({'error': 'Invalid token'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    description = request.data.get('description')
+    address = request.data.get('address')
+    latitude = request.data.get('latitude')
+    longitude = request.data.get('longitude')
+
+    if not all([description, address, latitude, longitude]):
+        return Response({'error': 'All fields are required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Create Location instance
+    location = Location.objects.create(
+        address=address,
+        latitude=latitude,
+        longitude=longitude,
+    )
+
+    # Create FireReport
+    report = FireReport.objects.create(
+        description=description,
+        location=location,
+        submitted_by=user,
+        status="pending",
+        operator_status="registered",
+    )
+
+    return Response({'message': 'Fire report submitted successfully', 'report_id': report.id}, status=status.HTTP_201_CREATED)
