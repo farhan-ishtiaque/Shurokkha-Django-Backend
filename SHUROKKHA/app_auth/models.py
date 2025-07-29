@@ -10,16 +10,20 @@ class AppUser(models.Model):
     email = models.EmailField(unique=True)
     date_of_birth = models.DateField()
     nid_number = models.CharField(max_length=20, unique=True)
-    Father_name = models.CharField(max_length=50)
-    Mother_name = models.CharField(max_length=50)
     address = models.TextField()
     nid_front_image = models.ImageField(upload_to='nid_images/')
-    nid_back_image = models.ImageField(upload_to='nid_images/')
     selfie_image = models.ImageField(upload_to='selfie_images/')
-
     phone_number = models.CharField(max_length=15, unique=True)
-    
     password = models.CharField(max_length=128)  # hashed, recommended
+    emergency_contact1 = models.CharField(max_length=15, blank=True, null=True)
+    emergency_contact2 = models.CharField(max_length=15, blank=True, null=True)
+    emergency_contact3 = models.CharField(max_length=15, blank=True, null=True)
+    blood_group = models.CharField(max_length=5, blank=True, null=True)
+    health_conditions = models.TextField(blank=True, null=True)
+    allergies = models.TextField(blank=True, null=True)
+    longitude = models.FloatField(blank=True, null=True)
+    latitude = models.FloatField(blank=True, null=True)
+    rating = models.FloatField(default=0.0)
 
     def __str__(self):
         return self.email
