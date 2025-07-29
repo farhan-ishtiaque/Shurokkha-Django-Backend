@@ -27,7 +27,7 @@
           </div>
         {% endif %}
 
-        <!-- Manual Station ID -->
+        <!-- Station ID -->
         <div class="mb-3">
           {{ form.station_id.label_tag }}
           {{ form.station_id }}
@@ -39,13 +39,13 @@
           {{ form.name }}
         </div>
 
-        <!-- Postal Code Dropdown -->
+        <!-- Postal Code -->
         <div class="mb-3">
           {{ form.postal_code.label_tag }}
           {{ form.postal_code }}
         </div>
 
-        <!-- Default Password -->
+        <!-- Password (auto-set) -->
         <div class="mb-3">
           {{ form.password.label_tag }}
           {{ form.password }}
@@ -55,7 +55,23 @@
           <strong>Note:</strong> Default password for new station is <code>fire123</code>.
         </div>
 
-        <div class="d-flex justify-content-between">
+        <hr>
+        <h5>📍 Station Location</h5>
+
+        <!-- Address (autofilled from pin) -->
+        <div class="mb-3">
+          <label for="address">Address</label>
+          <input type="text" name="address" id="address" class="form-control" readonly required>
+        </div>
+
+        <!-- Hidden Latitude & Longitude -->
+        <input type="hidden" name="latitude" id="latitude">
+        <input type="hidden" name="longitude" id="longitude">
+
+        <!-- Google Map -->
+        <div id="map" style="height: 400px; width: 100%; margin-top: 20px;"></div>
+
+        <div class="d-flex justify-content-between mt-4">
           <button type="submit" class="btn btn-danger">&#128293; Register Station</button>
           <a href="{% url 'admin_dashboard' %}" class="btn btn-secondary">⬅️ Back</a>
         </div>
@@ -63,4 +79,61 @@
     </div>
   </div>
 </div>
+
+<!-- ✅ Google Maps Script with Place/Geocoder Support -->
+<script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBUS9JI6oy2J26OQTqnIs9osw0VrGW7oXw&libraries=places"></script>
+<script>
+  let map, marker, geocoder;
+
+  function initMap() {
+    const defaultLocation = { lat: 23.8103, lng: 90.4125 }; // Dhaka
+
+    map = new google.maps.Map(document.getElementById("map"), {
+      zoom: 12,
+      center: defaultLocation,
+    });
+
+    geocoder = new google.maps.Geocoder();
+
+    marker = new google.maps.Marker({
+      position: defaultLocation,
+      map: map,
+      draggable: true,
+    });
+
+    updateLocationInputs(defaultLocation);
+
+    google.maps.event.addListener(marker, 'dragend', function(event) {
+      const position = event.latLng;
+      updateLocationInputs(position);
+      reverseGeocode(position);
+    });
+
+    map.addListener('click', function(event) {
+      const position = event.latLng;
+      marker.setPosition(position);
+      updateLocationInputs(position);
+      reverseGeocode(position);
+    });
+
+    reverseGeocode(defaultLocation); // Initial address
+  }
+
+  function updateLocationInputs(position) {
+    document.getElementById("latitude").value = position.lat().toFixed(6);
+    document.getElementById("longitude").value = position.lng().toFixed(6);
+  }
+
+  function reverseGeocode(latlng) {
+    geocoder.geocode({ location: latlng }, function(results, status) {
+      if (status === "OK" && results[0]) {
+        document.getElementById("address").value = results[0].formatted_address;
+      } else {
+        document.getElementById("address").value = "Address not found";
+      }
+    });
+  }
+
+  window.onload = initMap;
+</script>
 {% endblock %}

@@ -23,17 +23,49 @@ def fire_login_view(request):
 
     return render(request, 'fire/login.html')
 
-def fire_dashboard(request):
-    station_id = request.session.get('fire_station_id')
+from django.shortcuts import render, redirect
+from django.views.decorators.csrf import csrf_exempt
+from django.contrib.auth import get_user_model
+from .models import  FireStation
+from emergencyReport.models import FireReport
+
+User = get_user_model()
+
+def firestation_dashboard(request):
+    station_id = request.session.get('station_id')
     if not station_id:
         return redirect('fire_login')
 
-    try:
-        station = FireStation.objects.get(station_id=station_id)
-    except FireStation.DoesNotExist:
-        return redirect('fire_login')
+    station = FireStation.objects.get(station_id=station_id)
+    reports = FireReport.objects.filter(assigned_station=station).select_related('location', 'submitted_by')
 
-    return render(request, 'fire/dashboard.html', {'station': station})
+    return render(request, 'fire/dashboard.html', {'reports': reports})
+
+
+@csrf_exempt
+def update_status(request):
+    if request.method == 'POST':
+        report_id = request.POST.get('report_id')
+        new_status = request.POST.get('status')
+
+        try:
+            report = FireReport.objects.get(id=report_id)
+        except FireReport.DoesNotExist:
+            return redirect('fire_dashboard')
+
+        report.status = new_status
+        report.save()
+
+        if report.submitted_by:
+            user = report.submitted_by
+            if new_status == 'completed':
+                user.fire_report_score += 1
+            elif new_status == 'fraud':
+                user.fire_report_score -= 1
+            user.save()
+
+        return redirect('fire_dashboard')
+
 
 def fire_change_password(request):
     station_id = request.session.get('fire_station_id')

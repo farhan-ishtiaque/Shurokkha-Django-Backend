@@ -44,6 +44,7 @@ INSTALLED_APPS = [
      'Login',
      'police',
      'firestation',
+     'emergencyReport',
 
 ]
 

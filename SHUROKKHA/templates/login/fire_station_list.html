@@ -17,6 +17,9 @@
               <th>Station ID</th>
               <th>Name</th>
               <th>Postal Code</th>
+              <th>City</th>
+              <th>Area</th>
+              <th>Road No</th>
             </tr>
           </thead>
           <tbody>
@@ -25,6 +28,9 @@
                 <td>{{ station.station_id }}</td>
                 <td>{{ station.name }}</td>
                 <td>{{ station.postal_code }}</td>
+                <td>{{ station.location.city }}</td>
+                <td>{{ station.location.area }}</td>
+                <td>{{ station.location.road_no }}</td>
               </tr>
             {% endfor %}
           </tbody>

@@ -12,6 +12,8 @@ from rest_framework.permissions import IsAuthenticated
 from .serializers import TaskSerializer
 from firestation.models import FireStation
 from firestation.forms import FireStationForm
+from emergencyReport.models import FireReport
+from django.views.decorators.csrf import csrf_exempt
 
 @login_required
 def add_fire_station(request):
@@ -38,7 +40,29 @@ def fire_station_list(request):
 # Admin operator functions
 @login_required
 def operator_dashboard(request):
-    return render(request, 'login/operator_dashboard.html')
+    if request.user.role != 'operator':
+        return redirect('redirect_user')
+
+    all_reports = FireReport.objects.all().order_by('-timestamp')
+    unverified_reports = FireReport.objects.filter(operator_status='registered', status='pending', assigned_station__isnull=True)
+
+    return render(request, 'login/operator_dashboard.html', {
+        'all_reports': all_reports,
+        'unverified_reports': unverified_reports
+    })
+
+@csrf_exempt
+@login_required
+def mark_report_assigned(request):
+    if request.method == 'POST':
+        report_id = request.POST.get('report_id')
+        try:
+            report = FireReport.objects.get(id=report_id)
+            report.operator_status = 'assigned'
+            report.save()
+        except FireReport.DoesNotExist:
+            pass
+    return redirect(request.META.get('HTTP_REFERER', '/'))
 
 @login_required
 def admin_dashboard(request):
