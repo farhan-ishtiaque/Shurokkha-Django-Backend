@@ -1,0 +1,37 @@
+from django.db import models
+from django.conf import settings
+from firestation.models import FireStation
+
+# Status choices for fire report
+STATUS_CHOICES = [
+    ('accepted', 'Accepted'),
+    ('pending', 'Pending'),
+    ('completed', 'Completed'),
+    ('fraud', 'Fraud'),
+]
+
+# Updated Location model with a single address field
+class Location(models.Model):
+    address = models.TextField(null=True,blank=True)  # Full address as one column
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+
+    def _str_(self):
+        return f"{self.address} ({self.latitude}, {self.longitude})"
+
+# Fire report model
+class FireReport(models.Model):
+    description = models.TextField()
+    location = models.ForeignKey(Location,null=True,blank=True, on_delete=models.CASCADE)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
+    timestamp = models.DateTimeField(auto_now_add=True)
+    assigned_station = models.ForeignKey(FireStation, null=True, blank=True, on_delete=models.SET_NULL)
+    operator_status = models.CharField(
+        max_length=20,
+        choices=[('registered', 'Registered'), ('assigned', 'Assigned')],
+        default='registered'
+    )
+
+    def _str_(self):
+        return f"Fire Report #{self.id}"

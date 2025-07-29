@@ -27,7 +27,7 @@ SECRET_KEY = 'django-insecure-0u4m#on)^e!@vlh*$#ndbo1*b71u#b)h)my^d^1t1(ly_*%df-
 DEBUG = True
 
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = []
 
 
 # Application definition
@@ -42,7 +42,9 @@ INSTALLED_APPS = [
     'rest_framework',
     'corsheaders',#alows api access from other domains
      'Login',
-    'app_auth',  # Custom app for user authentication
+     'police',
+     'firestation',
+     'emergencyReport',
 
 ]
 
@@ -144,6 +146,7 @@ AUTHENTICATION_BACKENDS = [
     'Login.backends.UserIDBackend',  
     'django.contrib.auth.backends.ModelBackend'
 ]
+
 
 
 CSRF_TRUSTED_ORIGINS = [
