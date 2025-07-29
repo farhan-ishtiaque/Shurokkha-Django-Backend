@@ -10,7 +10,7 @@ from police.models import  PoliceStation
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
 from .serializers import TaskSerializer
-from firestation.models import FireStation
+from firestation.models import FireStation,Location
 from firestation.forms import FireStationForm
 from emergencyReport.models import FireReport
 from django.views.decorators.csrf import csrf_exempt
@@ -24,11 +24,21 @@ def add_fire_station(request):
         if form.is_valid():
             station = form.save(commit=False)
             station.password = "fire123"
+            latitude = request.POST.get("latitude")
+            longitude = request.POST.get("longitude")
+            if  latitude and longitude:
+                location = Location.objects.create(
+                    latitude=latitude,
+                    longitude=longitude
+                )
+                station.location = location
+
             station.save()
             return redirect('fire_station_list')
     else:
         form = FireStationForm()
     return render(request, 'login/add_fire_station.html', {'form': form})
+
 
 @login_required
 def fire_station_list(request):

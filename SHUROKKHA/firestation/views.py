@@ -5,6 +5,8 @@ from django.contrib import messages
 from .forms import FireStationForm
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import make_password, check_password
+from django.shortcuts import get_object_or_404
+
 def fire_login_view(request):
     if request.method == 'POST':
         station_id = request.POST.get('station_id')
@@ -32,7 +34,7 @@ from emergencyReport.models import FireReport
 User = get_user_model()
 
 def firestation_dashboard(request):
-    station_id = request.session.get('station_id')
+    station_id = request.session.get('fire_station_id')
     if not station_id:
         return redirect('fire_login')
 
@@ -41,6 +43,14 @@ def firestation_dashboard(request):
 
     return render(request, 'fire/dashboard.html', {'reports': reports})
 
+@login_required
+def delete_fire_station(request, station_id):
+    if request.user.role != 'admin':
+        return redirect('redirect_user')
+    if request.method == 'POST':
+        station = get_object_or_404(FireStation, station_id=station_id)
+        station.delete()
+    return redirect('fire_station_list')
 
 @csrf_exempt
 def update_status(request):
@@ -90,3 +100,6 @@ def fire_change_password(request):
             return redirect('fire_dashboard')
 
     return render(request, 'fire/change_password.html', {'station': station})
+def fire_logout_view(request):
+    request.session.flush()  # Clears all session data
+    return redirect('fire_login')
