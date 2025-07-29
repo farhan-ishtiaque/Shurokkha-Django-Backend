@@ -25,6 +25,7 @@ urlpatterns = [
     path('api/', include(router.urls)),
     path('admin_dashboard/', views.admin_dashboard, name='admin_dashboard'),
     path('operator_dashboard/', views.operator_dashboard, name='operator_dashboard'),
+    path('operator/mark-assigned/', views.mark_report_assigned, name='mark_report_assigned'),
     path('operators/', views.operator_list, name='operator_list'),
     path('operators/add/', views.add_operator, name='add_operator'),
     path('operators/edit/<int:user_id>/', views.edit_operator, name='edit_operator'),
