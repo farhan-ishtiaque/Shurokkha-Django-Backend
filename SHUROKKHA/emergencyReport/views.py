@@ -25,24 +25,21 @@ def create_fire_report(request):
     try:
         latitude = float(request.POST['latitude'])
         longitude = float(request.POST['longitude'])
-
-        # Save the address from form input
         location = Location.objects.create(
             address=request.POST['address'],
             latitude=latitude,
             longitude=longitude,
         )
 
-        # Function to find the nearest fire station
         def find_nearest_fire_station(user_lat, user_lon):
-            user_location = (user_lat, user_lon)
-            min_distance = float('inf')
+            user_location = (user_lat, user_lon) #get where user is
+            min_distance = float('inf') #setting large distance initially
             closest_station = None
 
             for station in FireStation.objects.all():
-                station_location = (station.latitude, station.longitude)
+                station_location = (station.latitude, station.longitude) #get where station is by tuple
                 dist = geopy_distance(user_location, station_location).km
-                if dist < min_distance:
+                if dist < min_distance: 
                     min_distance = dist
                     closest_station = station
 
@@ -55,6 +52,7 @@ def create_fire_report(request):
             assigned_station = None
             distance_km = None
 
+        status = 'pending'
 
         report = FireReport.objects.create(
             description=request.POST['description'],
