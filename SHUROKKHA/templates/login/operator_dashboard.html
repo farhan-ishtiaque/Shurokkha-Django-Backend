@@ -39,7 +39,14 @@
       <div class="card mb-3">
         <div class="card-body">
           <h5>{{ report.description }}</h5>
-          <p><strong>Location:</strong> {{ report.location.area }}, {{ report.location.city }}</p>
+         <p>
+  <strong>Location:</strong> {{ report.location.address }}<br>
+  <a href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}" 
+     target="_blank" 
+     class="btn btn-sm btn-outline-primary ms-2">
+    📍 View on Map
+  </a>
+</p>
           <p><strong>Status:</strong> {{ report.status|title }}</p>
           <p><strong>Assigned To:</strong> {% if report.assigned_station %}
   {{ report.assigned_station.name }}
@@ -68,7 +75,13 @@
       <div class="card mb-3">
         <div class="card-body">
           <h5>{{ report.description }}</h5>
-          <p><strong>Location:</strong> {{ report.location.area }}, {{ report.location.city }}</p>
+        <strong>Location:</strong> {{ report.location.address }}<br>
+  <a href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}" 
+     target="_blank" 
+     class="btn btn-sm btn-outline-primary ms-2">
+    📍 View on Map
+  </a>
+</p>
           <p><strong>Status:</strong> {{ report.status|title }}</p>
           <form method="post" action="{% url 'mark_report_assigned' %}">
             {% csrf_token %}

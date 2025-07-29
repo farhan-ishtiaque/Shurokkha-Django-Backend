@@ -68,7 +68,7 @@
         <input type="hidden" name="latitude" id="latitude">
         <input type="hidden" name="longitude" id="longitude">
 
-        <!-- OpenStreetMap (Leaflet) -->
+        <!-- OpenStreetMap -->
         <div id="map" style="height: 400px; width: 100%; border-radius: 10px; margin-top: 20px;"></div>
 
         <div class="d-flex justify-content-between mt-4">
@@ -80,39 +80,39 @@
   </div>
 </div>
 
-<!-- Leaflet CSS + JS -->
+
 <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
 
 <script>
   const map = L.map('map').setView([23.8103, 90.4125], 13); // Default to Dhaka
-  let marker;
+  let marker; //variable to store current pin on map
 
-  // Base tile layer
+
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© OpenStreetMap contributors'
   }).addTo(map);
 
-  // Click to set location
-  map.on('click', async function(e) {
+  
+  map.on('click', async function(e) { //clicked location set
     const { lat, lng } = e.latlng;
 
-    // Place or move marker
+    
     if (marker) {
-      marker.setLatLng(e.latlng);
+      marker.setLatLng(e.latlng); //move present marker
     } else {
-      marker = L.marker(e.latlng).addTo(map);
+      marker = L.marker(e.latlng).addTo(map); //if marker not present create one
     }
 
-    // Set lat/lng values
+    // update clicked locations
     document.getElementById('latitude').value = lat.toFixed(6);
     document.getElementById('longitude').value = lng.toFixed(6);
 
-    // Get address using Nominatim
+    // Get address using reverse geocoding api
     try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`);
-      const data = await response.json();
-      document.getElementById('address').value = data.display_name || 'Address not found';
+      const response = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`); //await pauses until response received
+      const data = await response.json(); //json usable format created
+      document.getElementById('address').value = data.display_name || 'Address not found'; //address inserted in form
     } catch (error) {
       console.error('Reverse geocoding failed:', error);
       document.getElementById('address').value = 'Address not found';
