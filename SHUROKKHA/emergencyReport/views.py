@@ -1,77 +1,101 @@
-from rest_framework.authtoken.models import Token
 from django.http import JsonResponse
-from .models import FireReport, Location
-from firestation.models import FireStation
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth import get_user_model
+from rest_framework.authtoken.models import Token
 from geopy.distance import distance as geopy_distance
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
-from rest_framework import status
-from app_auth.models import AppUserToken
+from firestation.models import FireStation
 from .models import FireReport, Location
+from app_auth.models import AppUserToken
 from django.core.exceptions import ObjectDoesNotExist
+import traceback
+from app_auth.models import AppUser
+
+from django.views.decorators.csrf import csrf_exempt
+from django.http import JsonResponse
+from django.contrib.auth import get_user_model
+from emergencyReport.models import FireReport, Location, FireStation
+from app_auth.models import AppUserToken
+from geopy.distance import distance as geopy_distance
 
 @csrf_exempt
 def create_fire_report(request):
+    # Only allow POST requests
     if request.method != 'POST':
         return JsonResponse({'error': 'Only POST requests are allowed.'}, status=405)
 
-    token = request.headers.get('Authorization')
-    if not token:
-        return JsonResponse({'error': 'Missing token'}, status=401)
+    # Get token from Authorization header
+    auth_header = request.headers.get('Authorization')
+    if not auth_header or not auth_header.startswith('Token '):
+        return JsonResponse({'error': 'Missing or invalid token format'}, status=401)
+
+    token_key = auth_header.replace('Token ', '')
 
     try:
-        token_key = token.replace('Token ', '')
-        user_model = get_user_model()
-        user = user_model.objects.get(auth_token__key=token_key)
-    except user_model.DoesNotExist:
+        # ✅ Use your custom AppUserToken model to get the user
+        token_obj = AppUserToken.objects.get(key=token_key)
+        user = token_obj.user
+    except AppUserToken.DoesNotExist:
         return JsonResponse({'error': 'Invalid token'}, status=401)
 
+    # Extract and validate required fields
     try:
-        latitude = float(request.POST['latitude'])
-        longitude = float(request.POST['longitude'])
+        latitude = float(request.POST.get('latitude'))
+        longitude = float(request.POST.get('longitude'))
+        address = request.POST.get('address')
+        description = request.POST.get('description')
+
+        if not all([latitude, longitude, address, description]):
+            return JsonResponse({'error': 'All fields (latitude, longitude, address, description) are required.'}, status=400)
+
+    except (TypeError, ValueError):
+        return JsonResponse({'error': 'Invalid coordinates or missing fields'}, status=400)
+
+    try:
+        # Create location object
         location = Location.objects.create(
-            address=request.POST['address'],
+            address=address,
             latitude=latitude,
             longitude=longitude,
         )
 
+        # Helper: Find nearest fire station
         def find_nearest_fire_station(user_lat, user_lon):
-            user_location = (user_lat, user_lon) #get where user is
-            min_distance = float('inf') #setting large distance initially
+            user_location = (user_lat, user_lon)
+            min_distance = float('inf')
             closest_station = None
 
             for station in FireStation.objects.all():
-                station_location = (station.latitude, station.longitude) #get where station is by tuple
+                station_location = (station.latitude, station.longitude)
                 dist = geopy_distance(user_location, station_location).km
-                if dist < min_distance: 
+                if dist < min_distance:
                     min_distance = dist
                     closest_station = station
 
             return closest_station, round(min_distance, 2)
 
-        # Decide whether to assign or leave for operator
-        if user.fire_report_score > 0:
+        # Assign fire station based on user's score
+        if user.rating > 0:
             assigned_station, distance_km = find_nearest_fire_station(latitude, longitude)
         else:
             assigned_station = None
             distance_km = None
 
-        status = 'pending'
+        report_status = 'pending'
 
+        # Create FireReport entry
         report = FireReport.objects.create(
-            description=request.POST['description'],
+            description=description,
             submitted_by=user,
             location=location,
             assigned_station=assigned_station,
-            status=status
+            status=report_status
         )
 
+        # Build response data
         response = {
             'message': 'Report created successfully',
             'report_id': report.id,
-            'status': status
+            'status': report_status
         }
 
         if assigned_station:
@@ -88,46 +112,5 @@ def create_fire_report(request):
         return JsonResponse(response)
 
     except Exception as e:
-        return JsonResponse({'error': str(e)}, status=400)
-
-
-
-
-
-@api_view(['POST'])
-def submit_fire_report(request):
-    token_key = request.headers.get('Authorization')
-    if not token_key:
-        return Response({'error': 'Authorization token missing'}, status=status.HTTP_401_UNAUTHORIZED)
-
-    try:
-        token = AppUserToken.objects.get(key=token_key)
-        user = token.user
-    except ObjectDoesNotExist:
-        return Response({'error': 'Invalid token'}, status=status.HTTP_401_UNAUTHORIZED)
-
-    description = request.data.get('description')
-    address = request.data.get('address')
-    latitude = request.data.get('latitude')
-    longitude = request.data.get('longitude')
-
-    if not all([description, address, latitude, longitude]):
-        return Response({'error': 'All fields are required'}, status=status.HTTP_400_BAD_REQUEST)
-
-    # Create Location instance
-    location = Location.objects.create(
-        address=address,
-        latitude=latitude,
-        longitude=longitude,
-    )
-
-    # Create FireReport
-    report = FireReport.objects.create(
-        description=description,
-        location=location,
-        submitted_by=user,
-        status="pending",
-        operator_status="registered",
-    )
-
-    return Response({'message': 'Fire report submitted successfully', 'report_id': report.id}, status=status.HTTP_201_CREATED)
+        traceback.print_exc()  # ✅ Add this to show full traceback in terminal
+        return JsonResponse({'error': str(e)}, status=500)

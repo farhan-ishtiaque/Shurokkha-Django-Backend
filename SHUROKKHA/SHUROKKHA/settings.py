@@ -27,7 +27,7 @@ SECRET_KEY = 'django-insecure-0u4m#on)^e!@vlh*$#ndbo1*b71u#b)h)my^d^1t1(ly_*%df-
 DEBUG = True
 
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['*']  # Allow all hosts for development; restrict in production
 
 
 # Application definition
@@ -41,10 +41,11 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'corsheaders',#alows api access from other domains
-     'Login',
-     'police',
-     'firestation',
-     'emergencyReport',
+    'Login',
+    'police',
+    'firestation',
+    'emergencyReport',
+    'app_auth',
 
 ]
 
@@ -150,7 +151,7 @@ AUTHENTICATION_BACKENDS = [
 
 
 CSRF_TRUSTED_ORIGINS = [
-    "https://textbook-tackle-recorded-overhead.trycloudflare.com",  # Replace with your current tunnel domain
+    "https://hitting-mailto-essays-specials.trycloudflare.com",  # Replace with your current tunnel domain
 ]
 
 
