@@ -30,8 +30,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth import get_user_model
 from .models import  FireStation
 from emergencyReport.models import FireReport
-
-User = get_user_model()
+from app_auth.models import AppUser  
 
 def firestation_dashboard(request):
     station_id = request.session.get('fire_station_id')
@@ -69,9 +68,9 @@ def update_status(request):
         if report.submitted_by:
             user = report.submitted_by
             if new_status == 'completed':
-                user.fire_report_score += 1
+                user.rating += 1
             elif new_status == 'fraud':
-                user.fire_report_score -= 1
+                user.rating -= 1
             user.save()
 
         return redirect('fire_dashboard')

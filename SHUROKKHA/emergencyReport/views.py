@@ -3,9 +3,8 @@ from django.http import JsonResponse
 from .models import FireReport, Location
 from firestation.models import FireStation
 from django.views.decorators.csrf import csrf_exempt
-from django.contrib.auth import get_user_model
 from geopy.distance import distance as geopy_distance
-
+from app_auth.models import AppUser,AppUserToken
 @csrf_exempt
 def create_fire_report(request):
     if request.method != 'POST':
@@ -17,11 +16,10 @@ def create_fire_report(request):
 
     try:
         token_key = token.replace('Token ', '')
-        user_model = get_user_model()
-        user = user_model.objects.get(auth_token__key=token_key)
-    except user_model.DoesNotExist:
-        return JsonResponse({'error': 'Invalid token'}, status=401)
-
+        user_token = AppUserToken.objects.get(key=token_key)
+        user = user_token.user
+    except AppUser.DoesNotExist:
+     return JsonResponse({'error': 'Invalid token'}, status=401)
     try:
         latitude = float(request.POST['latitude'])
         longitude = float(request.POST['longitude'])
@@ -46,7 +44,7 @@ def create_fire_report(request):
             return closest_station, round(min_distance, 2)
 
         # Decide whether to assign or leave for operator
-        if user.fire_report_score > 0:
+        if user.rating > 0:
             assigned_station, distance_km = find_nearest_fire_station(latitude, longitude)
         else:
             assigned_station = None

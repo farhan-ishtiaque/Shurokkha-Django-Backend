@@ -20,7 +20,7 @@ class AppUser(models.Model):
     phone_number = models.CharField(max_length=15, unique=True)
     
     password = models.CharField(max_length=128)  # hashed, recommended
-
+    rating= models.IntegerField(default=0)
     def __str__(self):
         return self.email
 

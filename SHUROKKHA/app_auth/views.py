@@ -67,5 +67,6 @@ def login_user(request):
             'address': user.address,
             'phone_number': user.phone_number,
             'selfie_image': user.selfie_image.url if user.selfie_image else None,
+            'rating':user.rating,
         }
     }, status=status.HTTP_200_OK)

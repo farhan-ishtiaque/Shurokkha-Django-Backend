@@ -30,5 +30,5 @@ class User(AbstractUser):
     ]
    role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='operator')
    division = models.CharField(max_length=20, choices=DIVISION_CHOICES, blank=True, null=True)
-   fire_report_score = models.IntegerField(default=0)
+   
 
