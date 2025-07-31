@@ -6,6 +6,7 @@ from rest_framework.authtoken.models import Token
 from .models import AppUser,AppUserToken
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ObjectDoesNotExist
+import nid_verify_test
 from django.conf import settings
 
 
@@ -14,11 +15,9 @@ def register_user(request):
     print("=== RECEIVED DATA ===", request.data)
     print("=== RECEIVED FILES ===", request.FILES)
 
+    # Extract and flatten data
     flat_data = {key: request.data.get(key) for key in request.data}
     flat_files = {key: request.FILES.get(key) for key in request.FILES}
-
-    print("=== FLATTENED DATA ===", flat_data)
-    print("=== FLATTENED FILES ===", flat_files)
 
     nid_image = flat_files.get('nid_front_image')
     selfie_image = flat_files.get('selfie_image')
@@ -26,38 +25,51 @@ def register_user(request):
     if not nid_image or not selfie_image:
         return Response({'error': 'NID and selfie images are required'}, status=status.HTTP_400_BAD_REQUEST)
 
+    user_firstname = flat_data.get('first_name', '')
+    user_lastname = flat_data.get('last_name', '')
+    user_name = f"{user_firstname} {user_lastname}".strip().lower()
+    user_nid = flat_data.get('nid_number')
+
+    # NID text verification
+    score = nid_verify_test.verify_nid_fields(user_name, user_nid, nid_image)
+
+    if isinstance(score, dict) and score.get('status') == 'error':
+        return Response({'error': score['message']}, status=status.HTTP_400_BAD_REQUEST)
+
+    if score < 80:
+        return Response({'error': 'NID verification failed', 'match_score': score}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Save images temporarily for face verification
     import os
+    from django.conf import settings
     os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
 
     temp_nid_path = os.path.join(settings.MEDIA_ROOT, f"temp_nid_{nid_image.name}")
     temp_selfie_path = os.path.join(settings.MEDIA_ROOT, f"temp_selfie_{selfie_image.name}")
 
-    # Save temp files
     with open(temp_nid_path, 'wb+') as f:
         for chunk in nid_image.chunks():
             f.write(chunk)
-
     with open(temp_selfie_path, 'wb+') as f:
         for chunk in selfie_image.chunks():
             f.write(chunk)
 
-    # Compare faces before saving user
-    from .utils import compare_faces  # Put the utility function in face_utils.py or same file
+    # Face match
+    from .utils import compare_faces
     match, message = compare_faces(temp_nid_path, temp_selfie_path)
 
-    # Clean up temp files
+    # Clean up
     if os.path.exists(temp_nid_path): os.remove(temp_nid_path)
     if os.path.exists(temp_selfie_path): os.remove(temp_selfie_path)
 
     if not match:
         return Response({'error': 'Face mismatch: ' + message}, status=status.HTTP_400_BAD_REQUEST)
 
-    # Proceed to save user if face matches
+    # Proceed with user creation
     serializer = AppUserSerializer(data={**flat_data, **flat_files})
     if serializer.is_valid():
         serializer.save()
         return Response({'message': 'User registered successfully'}, status=status.HTTP_201_CREATED)
-    print("=== SERIALIZER ERRORS ===", serializer.errors)
 
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 

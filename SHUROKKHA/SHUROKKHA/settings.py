@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'firestation',
     'emergencyReport',
     'app_auth',
+    'nid_verification',
 
 ]
 
