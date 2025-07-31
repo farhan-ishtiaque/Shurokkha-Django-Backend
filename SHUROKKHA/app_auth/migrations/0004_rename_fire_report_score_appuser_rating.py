@@ -8,11 +8,4 @@ class Migration(migrations.Migration):
     dependencies = [
         ('app_auth', '0003_appuser_fire_report_score'),
     ]
-
-    operations = [
-        migrations.RenameField(
-            model_name='appuser',
-            old_name='fire_report_score',
-            new_name='rating',
-        ),
-    ]
+    

@@ -1,69 +1,80 @@
-from rest_framework.authtoken.models import Token
 from django.http import JsonResponse
-from .models import FireReport, Location
-from firestation.models import FireStation
 from django.views.decorators.csrf import csrf_exempt
 from geopy.distance import distance as geopy_distance
-from app_auth.models import AppUser,AppUserToken
+from firestation.models import FireStation
+from emergencyReport.models import FireReport, Location
+from app_auth.models import AppUser, AppUserToken
+import traceback
+
 @csrf_exempt
 def create_fire_report(request):
     if request.method != 'POST':
         return JsonResponse({'error': 'Only POST requests are allowed.'}, status=405)
 
-    token = request.headers.get('Authorization')
-    if not token:
-        return JsonResponse({'error': 'Missing token'}, status=401)
+    auth_header = request.headers.get('Authorization')
+    if not auth_header or not auth_header.startswith('Token '):
+        return JsonResponse({'error': 'Missing or invalid token format'}, status=401)
+
+    token_key = auth_header.replace('Token ', '')
 
     try:
-        token_key = token.replace('Token ', '')
         user_token = AppUserToken.objects.get(key=token_key)
         user = user_token.user
-    except AppUser.DoesNotExist:
-     return JsonResponse({'error': 'Invalid token'}, status=401)
+    except AppUserToken.DoesNotExist:
+        return JsonResponse({'error': 'Invalid token'}, status=401)
+
     try:
-        latitude = float(request.POST['latitude'])
-        longitude = float(request.POST['longitude'])
+        latitude = float(request.POST.get('latitude'))
+        longitude = float(request.POST.get('longitude'))
+        address = request.POST.get('address')
+        description = request.POST.get('description')
+
+        if not all([latitude, longitude, address, description]):
+            return JsonResponse({'error': 'All fields (latitude, longitude, address, description) are required.'}, status=400)
+
+    except (TypeError, ValueError):
+        return JsonResponse({'error': 'Invalid coordinates or missing fields'}, status=400)
+
+    try:
         location = Location.objects.create(
-            address=request.POST['address'],
+            address=address,
             latitude=latitude,
             longitude=longitude,
         )
 
         def find_nearest_fire_station(user_lat, user_lon):
-            user_location = (user_lat, user_lon) #get where user is
-            min_distance = float('inf') #setting large distance initially
+            user_location = (user_lat, user_lon)
+            min_distance = float('inf')
             closest_station = None
 
             for station in FireStation.objects.all():
-                station_location = (station.latitude, station.longitude) #get where station is by tuple
+                station_location = (station.location.latitude, station.location.longitude)
                 dist = geopy_distance(user_location, station_location).km
-                if dist < min_distance: 
+                if dist < min_distance:
                     min_distance = dist
                     closest_station = station
 
             return closest_station, round(min_distance, 2)
 
-        # Decide whether to assign or leave for operator
-        if user.rating > 0:
+        # Decide if user is trusted enough for auto-assignment
+        if user.rating >= 0:  # ✅ assuming 'rating' is the trust score field
             assigned_station, distance_km = find_nearest_fire_station(latitude, longitude)
         else:
             assigned_station = None
             distance_km = None
 
-        status = 'pending'
-
         report = FireReport.objects.create(
-            description=request.POST['description'],
+            description=description,
             submitted_by=user,
             location=location,
             assigned_station=assigned_station,
-            status=status
+            status='pending'
         )
 
         response = {
             'message': 'Report created successfully',
             'report_id': report.id,
-            'status': status
+            'status': 'pending'
         }
 
         if assigned_station:
@@ -80,4 +91,5 @@ def create_fire_report(request):
         return JsonResponse(response)
 
     except Exception as e:
-        return JsonResponse({'error': str(e)}, status=400)
+        traceback.print_exc()
+        return JsonResponse({'error': str(e)}, status=500)

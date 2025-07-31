@@ -27,7 +27,7 @@ SECRET_KEY = 'django-insecure-0u4m#on)^e!@vlh*$#ndbo1*b71u#b)h)my^d^1t1(ly_*%df-
 DEBUG = True
 
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['*']  # Allow all hosts for development; restrict in production
 
 
 # Application definition
@@ -41,12 +41,11 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'corsheaders',#alows api access from other domains
-     'Login',
-     'police',
-     'firestation',
-     'emergencyReport',
-     'app_auth',
-     
+    'Login',
+    'police',
+    'firestation',
+    'emergencyReport',
+    'app_auth',
 
 ]
 
@@ -149,4 +148,13 @@ AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend'
 ]
 
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
+
+CSRF_TRUSTED_ORIGINS = [
+    "https://guided-booking-incl-exactly.trycloudflare.com", 
+]
 

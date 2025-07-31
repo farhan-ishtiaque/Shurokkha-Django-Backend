@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% load static %}
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -75,6 +76,11 @@
     📍 View on Map
   </a>
 </p>
+      <a href="{% url 'view_user_info' report.submitted_by.id %}" 
+   class="btn btn-sm btn-outline-info mt-2">
+  👤 View User Info
+</a>
+
       <p class="mb-1"><strong>Status:</strong> {{ report.status|title }}</p>
 
       <form method="POST" action="{% url 'update_status' %}">
@@ -106,29 +112,39 @@
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OpenStreetMap contributors'
-    }).addTo(map); #adds open street map free map base layer
+    }).addTo(map); // adds OpenStreetMap free map base layer
+const fireStationIcon = L.icon({
+        iconUrl: "{% static 'images/firetruck.png' %}", 
+      iconSize: [40, 40],     
+      iconAnchor: [20, 38],
+      popupAnchor: [0, -35]
+    });
 
-    const reports = [ //js array
-      {% for report in reports %}
-        {% if report.status != 'completed' and report.status != 'fraud' %}
-          {
-            id: {{ report.id }},
-            lat: {{ report.location.latitude }},
-            lng: {{ report.location.longitude }},
-            desc: `{{ report.description|escapejs }}`,
-            address: `{{ report.location.address|escapejs }}`, //escapejs used for text fields otherwise js breaks,map crash
-            status: `{{ report.status|escapejs }}`
-          },
-        {% endif %}
-      {% endfor %}
-    ];
+    L.marker([{{ fire_lat }}, {{ fire_lng }}], { icon: fireStationIcon })
+      .addTo(map)
+      .bindPopup("<strong>🚒 {{ station_name }}</strong>");
+    const reports = [
+  {% for report in reports %}
+    {% if report.status != 'completed' and report.status != 'fraud' %}
+      {
+        id: {{ report.id }},
+        lat: {{ report.location.latitude }},
+        lng: {{ report.location.longitude }},
+        desc: `{{ report.description|escapejs }}`,
+        address: `{{ report.location.address|escapejs }}`,
+        status: `{{ report.status|escapejs }}`
+      }{% if not forloop.last %},{% endif %}
+    {% endif %}
+  {% endfor %}
+];
+
 
     reports.forEach(report => {
       const marker = L.marker([report.lat, report.lng]).addTo(map);
       const popupContent = `
         <div>
           <strong>${report.desc}</strong><br/>
-          <small>${report.area}, ${report.city}</small><br/>
+          <small>${report.address}</small><br/>
           <em>Status: ${report.status}</em>
         </div>
       `;
@@ -136,6 +152,7 @@
     });
   });
 </script>
+
 
 </body>
 </html>

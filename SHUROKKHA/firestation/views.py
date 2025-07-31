@@ -32,15 +32,39 @@ from .models import  FireStation
 from emergencyReport.models import FireReport
 from app_auth.models import AppUser  
 
+from django.shortcuts import render, redirect
+from .models import FireStation
+from emergencyReport.models import FireReport
+
 def firestation_dashboard(request):
     station_id = request.session.get('fire_station_id')
+
+    # Redirect to login if not logged in
     if not station_id:
         return redirect('fire_login')
 
-    station = FireStation.objects.get(station_id=station_id)
-    reports = FireReport.objects.filter(assigned_station=station).select_related('location', 'submitted_by')
+    # Retrieve station with its location
+    station = FireStation.objects.select_related('location').get(station_id=station_id)
 
-    return render(request, 'fire/dashboard.html', {'reports': reports})
+    # Get reports assigned to this station
+    reports = FireReport.objects.filter(
+        assigned_station=station
+    ).select_related('location', 'submitted_by')
+
+    # Extract lat/lng if location exists
+    fire_lat = station.location.latitude if station.location else 0.0
+    fire_lng = station.location.longitude if station.location else 0.0
+
+    return render(request, 'fire/dashboard.html', {
+        'reports': reports,
+        'fire_lat': fire_lat,
+        'fire_lng': fire_lng,
+        'station_name': station.name,
+    })
+
+def view_user_info(request, user_id):
+    user = get_object_or_404(AppUser, id=user_id)
+    return render(request, 'fire/user_info.html', {'user': user})
 
 @login_required
 def delete_fire_station(request, station_id):
