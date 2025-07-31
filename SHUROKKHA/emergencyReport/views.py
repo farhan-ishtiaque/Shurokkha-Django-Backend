@@ -127,11 +127,5 @@ def create_fire_report(request):
         return JsonResponse(response)
 
     except Exception as e:
-<<<<<<< HEAD
         traceback.print_exc() 
         return JsonResponse({'error': str(e)}, status=500)
-=======
-        traceback.print_exc()
-        return JsonResponse({'error': str(e)}, status=500)
-
->>>>>>> a6ec3fecb5c10898ab72afff30861ba294a01821
