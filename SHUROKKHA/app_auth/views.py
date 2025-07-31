@@ -6,6 +6,7 @@ from rest_framework.authtoken.models import Token
 from .models import AppUser,AppUserToken
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ObjectDoesNotExist
+import nid_verify_test
 
 
 
@@ -23,13 +24,29 @@ def register_user(request):
 
     serializer = AppUserSerializer(data={**flat_data, **flat_files})
 
-    if serializer.is_valid():
-        serializer.save()
-        print("User saved successfully.")
-        return Response({'message': 'User registered successfully'}, status=status.HTTP_201_CREATED)
+    nid_image = request.FILES.get('nid_front_image')
+    user_firstname = request.data.get('first_name')
+    user_lastname = request.data.get('last_name')
+    user_name = f"{user_firstname} {user_lastname}".strip().lower()
+    user_nid = request.data.get('nid_number')
 
-    print("Validation Errors:", serializer.errors)
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    score = nid_verify_test.verify_nid_fields(user_name, user_nid, nid_image)
+
+    if isinstance(score, dict) and score.get('status') == 'error':
+        return Response({'error': score['message']}, status=status.HTTP_400_BAD_REQUEST)
+
+    if score >= 80:
+        if serializer.is_valid():
+            serializer.save()
+            print("User saved successfully.")
+            return Response({'message': 'User registered successfully'}, status=status.HTTP_201_CREATED)
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    # If score is below threshold
+    return Response({'error': 'NID verification failed', 'match_score': score}, status=status.HTTP_400_BAD_REQUEST)
+
 
 
 

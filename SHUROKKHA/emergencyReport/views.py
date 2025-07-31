@@ -112,5 +112,5 @@ def create_fire_report(request):
         return JsonResponse(response)
 
     except Exception as e:
-        traceback.print_exc()  # ✅ Add this to show full traceback in terminal
+        traceback.print_exc() 
         return JsonResponse({'error': str(e)}, status=500)
