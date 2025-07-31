@@ -6,7 +6,7 @@ from rest_framework.authtoken.models import Token
 from .models import AppUser,AppUserToken
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ObjectDoesNotExist
-
+from django.conf import settings
 
 
 @api_view(['POST'])
@@ -14,22 +14,53 @@ def register_user(request):
     print("=== RECEIVED DATA ===", request.data)
     print("=== RECEIVED FILES ===", request.FILES)
 
-    # Flatten the fields (MultiValueDict -> regular dict, because ekta data field not multiple)
     flat_data = {key: request.data.get(key) for key in request.data}
     flat_files = {key: request.FILES.get(key) for key in request.FILES}
 
     print("=== FLATTENED DATA ===", flat_data)
     print("=== FLATTENED FILES ===", flat_files)
 
-    serializer = AppUserSerializer(data={**flat_data, **flat_files})
+    nid_image = flat_files.get('nid_front_image')
+    selfie_image = flat_files.get('selfie_image')
 
+    if not nid_image or not selfie_image:
+        return Response({'error': 'NID and selfie images are required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    import os
+    os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
+
+    temp_nid_path = os.path.join(settings.MEDIA_ROOT, f"temp_nid_{nid_image.name}")
+    temp_selfie_path = os.path.join(settings.MEDIA_ROOT, f"temp_selfie_{selfie_image.name}")
+
+    # Save temp files
+    with open(temp_nid_path, 'wb+') as f:
+        for chunk in nid_image.chunks():
+            f.write(chunk)
+
+    with open(temp_selfie_path, 'wb+') as f:
+        for chunk in selfie_image.chunks():
+            f.write(chunk)
+
+    # Compare faces before saving user
+    from .utils import compare_faces  # Put the utility function in face_utils.py or same file
+    match, message = compare_faces(temp_nid_path, temp_selfie_path)
+
+    # Clean up temp files
+    if os.path.exists(temp_nid_path): os.remove(temp_nid_path)
+    if os.path.exists(temp_selfie_path): os.remove(temp_selfie_path)
+
+    if not match:
+        return Response({'error': 'Face mismatch: ' + message}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Proceed to save user if face matches
+    serializer = AppUserSerializer(data={**flat_data, **flat_files})
     if serializer.is_valid():
         serializer.save()
-        print("User saved successfully.")
         return Response({'message': 'User registered successfully'}, status=status.HTTP_201_CREATED)
+    print("=== SERIALIZER ERRORS ===", serializer.errors)
 
-    print("Validation Errors:", serializer.errors)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
 
 
 
@@ -75,9 +106,6 @@ def login_user(request):
             'longitude': user.longitude if hasattr(user, 'longitude') else None,
             'latitude': user.latitude if hasattr(user, 'latitude') else None,
             'rating': user.rating if hasattr(user, 'rating') else None,
-
-
-
 
 
         }
