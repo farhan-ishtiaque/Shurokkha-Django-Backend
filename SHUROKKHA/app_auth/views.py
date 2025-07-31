@@ -8,6 +8,7 @@ from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ObjectDoesNotExist
 from django.conf import settings
 
+
 @api_view(['POST'])
 def register_user(request):
     print("=== RECEIVED DATA ===", request.data)
