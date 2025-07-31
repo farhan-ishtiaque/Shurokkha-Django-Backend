@@ -50,15 +50,15 @@ def fire_station_list(request):
 # Admin operator functions
 @login_required
 def operator_dashboard(request):
-    if request.user.role != 'operator':
-        return redirect('redirect_user')
+    all_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station').all()
 
-    all_reports = FireReport.objects.all().order_by('-timestamp')
-    unverified_reports = FireReport.objects.filter(operator_status='registered', status='pending', assigned_station__isnull=True)
+    # Filter unverified reports where user rating is negative
+    unverified_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station')\
+        .filter(operator_status='registered', submitted_by__rating__lt=0)
 
     return render(request, 'login/operator_dashboard.html', {
         'all_reports': all_reports,
-        'unverified_reports': unverified_reports
+        'unverified_reports': unverified_reports,
     })
 
 @csrf_exempt

@@ -150,12 +150,10 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 
-
+#Farhan-Eigula ami add korsi for Flutter and CloudFlared link, pull er shomoi jhamela dile add these too
 CSRF_TRUSTED_ORIGINS = [
-    "https://hitting-mailto-essays-specials.trycloudflare.com",  # Replace with your current tunnel domain
+    "https://textbook-tackle-recorded-overhead.trycloudflare.com",  # Replace with your current tunnel domain
 ]
-
-
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 

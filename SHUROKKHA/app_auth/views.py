@@ -7,7 +7,7 @@ from .models import AppUser,AppUserToken
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ObjectDoesNotExist
 import nid_verify_test
-
+from django.conf import settings
 
 
 @api_view(['POST'])
@@ -15,37 +15,63 @@ def register_user(request):
     print("=== RECEIVED DATA ===", request.data)
     print("=== RECEIVED FILES ===", request.FILES)
 
-    # Flatten the fields (MultiValueDict -> regular dict, because ekta data field not multiple)
+    # Extract and flatten data
     flat_data = {key: request.data.get(key) for key in request.data}
     flat_files = {key: request.FILES.get(key) for key in request.FILES}
 
-    print("=== FLATTENED DATA ===", flat_data)
-    print("=== FLATTENED FILES ===", flat_files)
+    nid_image = flat_files.get('nid_front_image')
+    selfie_image = flat_files.get('selfie_image')
 
-    serializer = AppUserSerializer(data={**flat_data, **flat_files})
+    if not nid_image or not selfie_image:
+        return Response({'error': 'NID and selfie images are required'}, status=status.HTTP_400_BAD_REQUEST)
 
-    nid_image = request.FILES.get('nid_front_image')
-    user_firstname = request.data.get('first_name')
-    user_lastname = request.data.get('last_name')
+    user_firstname = flat_data.get('first_name', '')
+    user_lastname = flat_data.get('last_name', '')
     user_name = f"{user_firstname} {user_lastname}".strip().lower()
-    user_nid = request.data.get('nid_number')
+    user_nid = flat_data.get('nid_number')
 
-
+    # NID text verification
     score = nid_verify_test.verify_nid_fields(user_name, user_nid, nid_image)
 
     if isinstance(score, dict) and score.get('status') == 'error':
         return Response({'error': score['message']}, status=status.HTTP_400_BAD_REQUEST)
 
-    if score >= 80:
-        if serializer.is_valid():
-            serializer.save()
-            print("User saved successfully.")
-            return Response({'message': 'User registered successfully'}, status=status.HTTP_201_CREATED)
+    if score < 80:
+        return Response({'error': 'NID verification failed', 'match_score': score}, status=status.HTTP_400_BAD_REQUEST)
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    # Save images temporarily for face verification
+    import os
+    from django.conf import settings
+    os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
 
-    # If score is below threshold
-    return Response({'error': 'NID verification failed', 'match_score': score}, status=status.HTTP_400_BAD_REQUEST)
+    temp_nid_path = os.path.join(settings.MEDIA_ROOT, f"temp_nid_{nid_image.name}")
+    temp_selfie_path = os.path.join(settings.MEDIA_ROOT, f"temp_selfie_{selfie_image.name}")
+
+    with open(temp_nid_path, 'wb+') as f:
+        for chunk in nid_image.chunks():
+            f.write(chunk)
+    with open(temp_selfie_path, 'wb+') as f:
+        for chunk in selfie_image.chunks():
+            f.write(chunk)
+
+    # Face match
+    from .utils import compare_faces
+    match, message = compare_faces(temp_nid_path, temp_selfie_path)
+
+    # Clean up
+    if os.path.exists(temp_nid_path): os.remove(temp_nid_path)
+    if os.path.exists(temp_selfie_path): os.remove(temp_selfie_path)
+
+    if not match:
+        return Response({'error': 'Face mismatch: ' + message}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Proceed with user creation
+    serializer = AppUserSerializer(data={**flat_data, **flat_files})
+    if serializer.is_valid():
+        serializer.save()
+        return Response({'message': 'User registered successfully'}, status=status.HTTP_201_CREATED)
+
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 
@@ -92,9 +118,6 @@ def login_user(request):
             'longitude': user.longitude if hasattr(user, 'longitude') else None,
             'latitude': user.latitude if hasattr(user, 'latitude') else None,
             'rating': user.rating if hasattr(user, 'rating') else None,
-
-
-
 
 
         }

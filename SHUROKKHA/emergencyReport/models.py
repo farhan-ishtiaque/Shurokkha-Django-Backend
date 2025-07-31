@@ -1,7 +1,7 @@
 from django.db import models
 from django.conf import settings
 from firestation.models import FireStation
-
+from app_auth.models import AppUser  
 # Status choices for fire report
 STATUS_CHOICES = [
     ('accepted', 'Accepted'),
@@ -23,7 +23,7 @@ class Location(models.Model):
 class FireReport(models.Model):
     description = models.TextField()
     location = models.ForeignKey(Location,null=True,blank=True, on_delete=models.CASCADE)
-    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    submitted_by = models.ForeignKey(AppUser, on_delete=models.SET_NULL, null=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     timestamp = models.DateTimeField(auto_now_add=True)
     assigned_station = models.ForeignKey(FireStation, null=True, blank=True, on_delete=models.SET_NULL)
