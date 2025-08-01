@@ -11,6 +11,12 @@ STATUS_CHOICES = [
     ('completed', 'Completed'),
 ]
 
+CATEGORY_CHOICES = [
+    ('ordinary', 'Ordinary'),
+    ('moderate', 'Moderate'),
+    ('serious', 'Serious'),
+]
+  
 
 # Updated Location model with a single address field
 class Location(models.Model):
@@ -50,6 +56,12 @@ class MedicalReport(models.Model):
         choices=[('registered', 'Registered'), ('assigned', 'Assigned')],
         default='registered'
      )
+     category = models.CharField(
+        max_length=20,
+        choices=CATEGORY_CHOICES,
+        default='moderate'
+     )
+     ai_advice = models.TextField(null=True, blank=True)
 
      def _str_(self):
         return f"Medical Report #{self.id}"

@@ -160,3 +160,4 @@ CSRF_TRUSTED_ORIGINS = [
     "https://guided-booking-incl-exactly.trycloudflare.com", 
 ]
 
+OPENROUTER_API_KEY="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"

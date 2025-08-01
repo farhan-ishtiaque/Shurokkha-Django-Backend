@@ -35,6 +35,8 @@ urlpatterns = [
     path('register-hospital/', views.register_hospital, name='register_hospital'),
     path('hospital-list/', views.hospital_list, name='hospital_list'),
     path('logout/', LogoutView.as_view(next_page='login'), name='logout'),
+    path('verify-fire-report/', views.verify_fire_report, name='verify_fire_report'),
+
 
   
 ]

@@ -45,8 +45,11 @@ def hospital_dashboard(request):
     # Get reports assigned to this station
    # Only show unassigned reports or those assigned to this hospital
     reports = MedicalReport.objects.filter(
+    category='moderate',
+    ).filter(
     assigned_hospital=None
     ) | MedicalReport.objects.filter(assigned_hospital=hospital)
+
 
     reports = reports.order_by('-timestamp')
     drivers = eunitDriver.objects.filter(hospital=hospital)

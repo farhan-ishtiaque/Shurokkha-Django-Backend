@@ -2,9 +2,13 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from geopy.distance import distance as geopy_distance
 from firestation.models import FireStation
-from emergencyReport.models import FireReport, Location
+from emergencyReport.models import FireReport, MedicalReport, Location
 from app_auth.models import AppUser, AppUserToken
+from django.conf import settings
+from .utils import classify_medical_case  # You must create this file
 import traceback
+from django.conf import settings
+
 
 @csrf_exempt
 def create_fire_report(request):
@@ -56,8 +60,7 @@ def create_fire_report(request):
 
             return closest_station, round(min_distance, 2)
 
-        # Decide if user is trusted enough for auto-assignment
-        if user.rating >= 0:  # ✅ assuming 'rating' is the trust score field
+        if user.rating >= 0:
             assigned_station, distance_km = find_nearest_fire_station(latitude, longitude)
         else:
             assigned_station = None
@@ -93,7 +96,8 @@ def create_fire_report(request):
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
-    
+
+
 @csrf_exempt
 def create_medical_report(request):
     if request.method != 'POST':
@@ -120,17 +124,58 @@ def create_medical_report(request):
         if not all([latitude, longitude, address, description]):
             return JsonResponse({'error': 'All fields (latitude, longitude, address, description) are required.'}, status=400)
 
-    except (TypeError, ValueError):
-        return JsonResponse({'error': 'Invalid coordinates or missing fields'}, status=400)
-
-    try:
         location = Location.objects.create(
             address=address,
             latitude=latitude,
             longitude=longitude,
         )
 
+        # 🧠 Classify medical case using DeepSeek
+        classification = classify_medical_case(description, settings.OPENROUTER_API_KEY)
+        print("🔍 DeepSeek Raw Classification Response:", classification)
+
+        category = classification.get("category", "moderate")
+        advice = classification.get("advice", "")
+
+        # Defaults
+        operator_status = 'registered'
+        assigned_hospital = None
+        assigned_driver = None
+
+        # Logic based on category
+        if category == 'serious':
+            # Stay unassigned for operator dashboard
+            pass
+        elif category == 'moderate':
+            # Let hospitals assign this
+            pass
+        elif category == 'ordinary':
+            # Advice only, no need for ambulance
+            pass
+
+        report = MedicalReport.objects.create(
+            description=description,
+            submitted_by=user,
+            location=location,
+            status='pending',
+            operator_status=operator_status,
+            category=category,
+            ai_advice=advice if category == 'ordinary' else None,
+            assigned_hospital=assigned_hospital,
+            assigned_driver=assigned_driver
+        )
+
+        response = {
+            'message': 'Medical report submitted successfully',
+            'report_id': report.id,
+            'category': category,
+        }
+
+        if category == 'ordinary':
+            response['advice'] = advice
+
+        return JsonResponse(response)
+
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
-

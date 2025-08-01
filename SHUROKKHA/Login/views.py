@@ -14,7 +14,7 @@ from firestation.models import FireStation,Location
 from firestation.forms import FireStationForm
 from medical.models import Hospital,Location
 from medical.forms import HospitalForm
-from emergencyReport.models import FireReport
+from emergencyReport.models import FireReport,MedicalReport
 from django.views.decorators.csrf import csrf_exempt
 @login_required
 def register_hospital(request):
@@ -82,8 +82,19 @@ def fire_station_list(request):
         return redirect('redirect_user')
     stations = FireStation.objects.all()
     return render(request, 'login/fire_station_list.html', {'stations': stations})
-
+@login_required
 # Admin operator functions
+def verify_fire_report(request):
+    if request.method == 'POST':
+        report_id = request.POST.get('report_id')
+        try:
+            report = FireReport.objects.get(id=report_id)
+            report.operator_status = 'assigned'
+            report.save()
+        except FireReport.DoesNotExist:
+            pass
+    return redirect('operator_dashboard')
+
 @login_required
 def operator_dashboard(request):
     all_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station').all()
@@ -91,10 +102,14 @@ def operator_dashboard(request):
     # Filter unverified reports where user rating is negative
     unverified_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station')\
         .filter(operator_status='registered', submitted_by__rating__lt=0)
+    medical_serious = MedicalReport.objects.filter(category='serious')
+    medical_all = MedicalReport.objects.all()
 
     return render(request, 'login/operator_dashboard.html', {
         'all_reports': all_reports,
         'unverified_reports': unverified_reports,
+        'medical_serious': medical_serious,
+        'medical_all': medical_all,
     })
 
 @csrf_exempt
