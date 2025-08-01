@@ -32,6 +32,8 @@ urlpatterns = [
     path('operators/delete/<int:user_id>/', views.delete_operator, name='delete_operator'),
     path('operators/set_password/<int:user_id>/', views.set_password, name='set_operator_password'),
     path('search/', views.search_list, name='search_list'),
+    path('register-hospital/', views.register_hospital, name='register_hospital'),
+    path('hospital-list/', views.hospital_list, name='hospital_list'),
     path('logout/', LogoutView.as_view(next_page='login'), name='logout'),
 
   

@@ -12,8 +12,44 @@ from rest_framework.permissions import IsAuthenticated
 from .serializers import TaskSerializer
 from firestation.models import FireStation,Location
 from firestation.forms import FireStationForm
+from medical.models import Hospital,Location
+from medical.forms import HospitalForm
 from emergencyReport.models import FireReport
 from django.views.decorators.csrf import csrf_exempt
+@login_required
+def register_hospital(request):
+    if request.user.role != 'admin':
+        return redirect('redirect_user')
+
+    if request.method == 'POST':
+        form = HospitalForm(request.POST)
+        if form.is_valid():
+            hospital = form.save(commit=False)
+            hospital.password = "hospital123"  # or any default
+
+            latitude = request.POST.get("latitude")
+            longitude = request.POST.get("longitude")
+
+            if latitude and longitude:
+                location = Location.objects.create(
+                    latitude=latitude,
+                    longitude=longitude
+                )
+                hospital.location = location  # ✅ assign the saved instance
+
+            hospital.save()
+            return redirect('admin_dashboard')  # or any desired page
+    else:
+        form = HospitalForm()
+
+    return render(request, 'login/register_hospital.html', {'form': form})
+@login_required
+def hospital_list(request):
+    if request.user.role != 'admin':
+        return redirect('redirect_user')
+
+    hospitals = Hospital.objects.all()
+    return render(request, 'login/hospital_list.html', {'hospitals': hospitals})
 
 @login_required
 def add_fire_station(request):

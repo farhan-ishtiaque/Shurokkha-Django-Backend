@@ -93,3 +93,44 @@ def create_fire_report(request):
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
+    
+@csrf_exempt
+def create_medical_report(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Only POST requests are allowed.'}, status=405)
+
+    auth_header = request.headers.get('Authorization')
+    if not auth_header or not auth_header.startswith('Token '):
+        return JsonResponse({'error': 'Missing or invalid token format'}, status=401)
+
+    token_key = auth_header.replace('Token ', '')
+
+    try:
+        user_token = AppUserToken.objects.get(key=token_key)
+        user = user_token.user
+    except AppUserToken.DoesNotExist:
+        return JsonResponse({'error': 'Invalid token'}, status=401)
+
+    try:
+        latitude = float(request.POST.get('latitude'))
+        longitude = float(request.POST.get('longitude'))
+        address = request.POST.get('address')
+        description = request.POST.get('description')
+
+        if not all([latitude, longitude, address, description]):
+            return JsonResponse({'error': 'All fields (latitude, longitude, address, description) are required.'}, status=400)
+
+    except (TypeError, ValueError):
+        return JsonResponse({'error': 'Invalid coordinates or missing fields'}, status=400)
+
+    try:
+        location = Location.objects.create(
+            address=address,
+            latitude=latitude,
+            longitude=longitude,
+        )
+
+    except Exception as e:
+        traceback.print_exc()
+        return JsonResponse({'error': str(e)}, status=500)
+

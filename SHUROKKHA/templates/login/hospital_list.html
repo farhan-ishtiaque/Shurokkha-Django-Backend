@@ -1,0 +1,41 @@
+{% extends 'login/base.html' %}
+{% block content %}
+<div class="container mt-5">
+  <h3 class="text-primary mb-4">🏥 Registered Hospitals</h3>
+  {% if hospitals %}
+  <table class="table table-bordered">
+    <thead class="table-light">
+      <tr>
+        <th>Hospital ID</th>
+        <th>Name</th>
+        <th>Postal Code</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for hospital in hospitals %}
+      <tr>
+        <td>{{ hospital.hospital_id }}</td>
+        <td>{{ hospital.name }}</td>
+        <td>{{ hospital.postal_code }}</td>
+        <td>
+        <form method="POST" action="{% url 'delete_medical' hospital.hospital_id %}" >
+          {% csrf_token %}
+                    <button type="submit" class="btn btn-danger btn-sm">
+                      <i class="bi bi-trash"></i> Delete
+                    </button>
+                  </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+   {% else %}
+        <p>No hospitals registered yet.</p>
+   {% endif %}
+  <div class="mt-3">
+  <a href="{% url 'admin_dashboard' %}" class="btn btn-secondary">⬅️ Back</a>
+</div>
+
+</div>
+{% endblock %}

@@ -1,14 +1,16 @@
 from django.db import models
 from django.conf import settings
+from medical.models import Hospital
 from firestation.models import FireStation
+from eunit.models import eunitDriver
 from app_auth.models import AppUser  
 # Status choices for fire report
 STATUS_CHOICES = [
     ('accepted', 'Accepted'),
     ('pending', 'Pending'),
     ('completed', 'Completed'),
-    ('fraud', 'Fraud'),
 ]
+
 
 # Updated Location model with a single address field
 class Location(models.Model):
@@ -35,3 +37,19 @@ class FireReport(models.Model):
 
     def _str_(self):
         return f"Fire Report #{self.id}"
+class MedicalReport(models.Model):
+     description = models.TextField()
+     location = models.ForeignKey(Location,null=True,blank=True, on_delete=models.CASCADE)
+     submitted_by = models.ForeignKey(AppUser, on_delete=models.SET_NULL, null=True)
+     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
+     timestamp = models.DateTimeField(auto_now_add=True)
+     assigned_hospital = models.ForeignKey(Hospital, null=True, blank=True, on_delete=models.SET_NULL)
+     assigned_driver=models.ForeignKey(eunitDriver, null=True, blank=True, on_delete=models.SET_NULL)
+     operator_status = models.CharField(
+        max_length=20,
+        choices=[('registered', 'Registered'), ('assigned', 'Assigned')],
+        default='registered'
+     )
+
+     def _str_(self):
+        return f"Medical Report #{self.id}"

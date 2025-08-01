@@ -46,6 +46,8 @@ INSTALLED_APPS = [
     'firestation',
     'emergencyReport',
     'app_auth',
+    'medical',
+    'eunit',
 
 ]
 

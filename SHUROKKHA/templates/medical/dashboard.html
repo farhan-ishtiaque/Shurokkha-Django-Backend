@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hospital Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    body {
+      background: #f8f9fa;
+      margin: 0;
+      padding: 0;
+    }
+
+    .navbar {
+      background: linear-gradient(to right, #ff5858, #f8d957);
+    }
+
+    .dashboard {
+      display: flex;
+      height: calc(100vh - 60px); /* Full height minus navbar */
+    }
+
+    .left-panel {
+      width: 50%;
+      overflow-y: auto;
+      padding: 20px;
+      background-color: #ffffff;
+      border-right: 1px solid #ccc;
+    }
+
+    .right-panel {
+      width: 50%;
+      height: 100%;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .report-card {
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      padding: 15px;
+      margin-bottom: 20px;
+      background-color: #fefefe;
+    }
+
+    .card-title {
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+<!-- NAVBAR -->
+<nav class="navbar navbar-expand-lg navbar-light px-4 py-2">
+  <a class="navbar-brand fw-bold text-dark" href="#">Hospital Dashboard</a>
+  <div class="ms-auto d-flex gap-2">
+    <a href="{% url 'hospital_register_driver' %}" class="btn btn-outline-primary">➕ Register Ambulance Driver</a>
+    <a href="{% url 'fire_change_password' %}" class="btn btn-outline-dark">Change Password</a>
+    <a href="{% url 'fire_logout' %}" class="btn btn-dark">Logout</a>
+  </div>
+</nav>
+
+<!-- DASHBOARD CONTENT -->
+<div class="dashboard">
+  <!-- LEFT PANEL -->
+ {% if messages %}
+  <div id="flash-message-container" class="position-fixed top-50 start-50 translate-middle p-3" style="z-index: 1055;">
+
+    {% for message in messages %}
+      <div class="toast align-items-center text-bg-{{ message.tags }} border-0 show" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="d-flex">
+          <div class="toast-body">
+            {{ message }}
+          </div>
+          <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  // Automatically fade out toasts after 3 seconds
+  setTimeout(() => {
+    const toastElList = document.querySelectorAll('.toast');
+    toastElList.forEach(toastEl => {
+      const toast = bootstrap.Toast.getOrCreateInstance(toastEl);
+      toast.hide();
+    });
+  }, 3000);
+</script>
+
+
+
+<div class="left-panel">
+    <h4 class="text-danger fw-bold">Assigned Medical Reports</h4>
+
+    {% for report in reports %}
+      {% if report.assigned_hospital == None or report.assigned_hospital.id == current_hospital.id %}
+      <div class="report-card">
+        <p class="card-title">{{ report.description }}</p>
+        <strong>Location:</strong> {{ report.location.address }}<br>
+        <a class="btn btn-sm btn-outline-primary my-2"
+           href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}"
+           target="_blank">📍 View on Map</a>
+
+        <a class="btn btn-sm btn-outline-info my-1" href="{% url 'view_user_info' report.submitted_by.id %}">👤 View User Info</a>
+
+        <form method="POST" action="{% url 'assign_medical_report' report.id %}">
+          {% csrf_token %}
+          <button class="btn btn-sm btn-outline-success mt-2">🚑 Assign Nearest Driver</button>
+        </form>
+
+        <p class="mt-2 mb-1"><strong>Status:</strong> {{ report.status|title }}</p>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  <!-- RIGHT PANEL: MAP -->
+  <div class="right-panel">
+    <div id="map"></div>
+  </div>
+</div>
+
+<!-- SCRIPTS -->
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const map = L.map('map').setView([23.6850, 90.3563], 7); // Centered on Bangladesh
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    const driverIcon = L.icon({
+      iconUrl: "{% static 'images/ambulance.png' %}",
+      iconSize: [30, 30],
+      iconAnchor: [15, 30],
+      popupAnchor: [0, -28]
+    });
+
+    {% for driver in drivers %}
+      {% if driver.latitude and driver.longitude %}
+        L.marker([{{ driver.latitude }}, {{ driver.longitude }}], { icon: driverIcon })
+          .addTo(map)
+          .bindPopup(`
+            <strong>🚑 Driver #{{ driver.unit_id }}</strong><br/>
+            Status: {{ driver.is_available|yesno:"Available,Busy" }}
+          `);
+      {% endif %}
+    {% endfor %}
+  });
+</script>
+
+</body>
+</html>
