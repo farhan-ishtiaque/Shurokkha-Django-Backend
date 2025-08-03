@@ -7,6 +7,7 @@ from .models import AppUser, AppUserToken
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ObjectDoesNotExist
 from django.conf import settings
+import os
 
 from deepface import DeepFace
 import tempfile

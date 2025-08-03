@@ -26,6 +26,7 @@ urlpatterns = [
     path('admin_dashboard/', views.admin_dashboard, name='admin_dashboard'),
     path('operator_dashboard/', views.operator_dashboard, name='operator_dashboard'),
     path('operator/mark-assigned/', views.mark_report_assigned, name='mark_report_assigned'),
+    path('operator/mark-assigned2/', views.mark_report_assigned2, name='mark_report_assigned2'),
     path('operators/', views.operator_list, name='operator_list'),
     path('operators/add/', views.add_operator, name='add_operator'),
     path('operators/edit/<int:user_id>/', views.edit_operator, name='edit_operator'),
@@ -36,6 +37,9 @@ urlpatterns = [
     path('hospital-list/', views.hospital_list, name='hospital_list'),
     path('logout/', LogoutView.as_view(next_page='login'), name='logout'),
     path('verify-fire-report/', views.verify_fire_report, name='verify_fire_report'),
+    path('operator/assign-medical/<int:report_id>/', views.assign_medical_report, name='assign_medical_report'),
+path('operator/assign-fire/<int:report_id>/', views.assign_fire_report, name='assign_fire_report'),
+
 
 
   

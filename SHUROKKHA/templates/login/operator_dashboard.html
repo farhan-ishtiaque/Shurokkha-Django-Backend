@@ -74,6 +74,11 @@
                     <span class="badge bg-success">✅ Assigned</span>
                   {% endif %}
                 </form>
+                <form method="post" action="{% url 'assign_fire_report' report.id %}">
+  {% csrf_token %}
+  <button type="submit" class="btn btn-sm btn-danger">🔥 Assign Nearest Driver</button>
+</form>
+
               </div>
             </div>
             {% empty %}
@@ -112,7 +117,7 @@
                 <strong>{{ report.description }}</strong><br>
                 {{ report.location.address }}<br>
                 <small>Status: {{ report.status }}</small><br>
-                <form method="post" action="{% url 'mark_report_assigned' %}">
+                <form method="post" action="{% url 'mark_report_assigned2' %}">
                   {% csrf_token %}
                   <input type="hidden" name="report_id" value="{{ report.id }}">
                   {% if report.operator_status == 'registered' %}
@@ -121,6 +126,11 @@
                     <span class="badge bg-success">✅ Assigned</span>
                   {% endif %}
                 </form>
+                <form method="post" action="{% url 'assign_medical_report' report.id %}">
+  {% csrf_token %}
+  <button type="submit" class="btn btn-sm btn-outline-success mt-1">🚑 Assign Nearest Driver</button>
+</form>
+
               </div>
             {% empty %}
               <p class="text-muted">✅ No serious cases.</p>

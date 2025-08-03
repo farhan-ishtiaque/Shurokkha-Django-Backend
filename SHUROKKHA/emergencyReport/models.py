@@ -3,7 +3,8 @@ from django.conf import settings
 from medical.models import Hospital
 from firestation.models import FireStation
 from eunit.models import eunitDriver
-from app_auth.models import AppUser  
+from app_auth.models import AppUser 
+from Login.models import User 
 # Status choices for fire report
 STATUS_CHOICES = [
     ('accepted', 'Accepted'),
@@ -35,6 +36,8 @@ class FireReport(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     timestamp = models.DateTimeField(auto_now_add=True)
     assigned_station = models.ForeignKey(FireStation, null=True, blank=True, on_delete=models.SET_NULL)
+    assigned_operator = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)  # ✅ Add this line
+    assigned_driver=models.ForeignKey(eunitDriver, null=True, blank=True, on_delete=models.SET_NULL)
     operator_status = models.CharField(
         max_length=20,
         choices=[('registered', 'Registered'), ('assigned', 'Assigned')],
@@ -51,6 +54,7 @@ class MedicalReport(models.Model):
      timestamp = models.DateTimeField(auto_now_add=True)
      assigned_hospital = models.ForeignKey(Hospital, null=True, blank=True, on_delete=models.SET_NULL)
      assigned_driver=models.ForeignKey(eunitDriver, null=True, blank=True, on_delete=models.SET_NULL)
+     assigned_operator = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)  # ✅ Add this line
      operator_status = models.CharField(
         max_length=20,
         choices=[('registered', 'Registered'), ('assigned', 'Assigned')],
