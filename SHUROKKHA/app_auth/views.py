@@ -6,6 +6,7 @@ from rest_framework.authtoken.models import Token
 from .models import AppUser, AppUserToken
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ObjectDoesNotExist
+import nid_verify_test
 from django.conf import settings
 import os
 
@@ -34,21 +35,26 @@ def calculate_similarity_score(result):
     return round(score, 1)
 
 
+
 @api_view(['POST'])
 def register_user(request):
     print("=== RECEIVED DATA ===", request.data)
     print("=== RECEIVED FILES ===", request.FILES)
 
+    # Extract and flatten data
     flat_data = {key: request.data.get(key) for key in request.data}
     flat_files = {key: request.FILES.get(key) for key in request.FILES}
+
     print("=== FLATTENED DATA ===", flat_data)
     print("=== FLATTENED FILES ===", flat_files)
+
 
     nid_image = flat_files.get('nid_front_image')
     selfie_image = flat_files.get('selfie_image')
 
     if not nid_image or not selfie_image:
         return Response({'error': 'NID and selfie images are required'}, status=status.HTTP_400_BAD_REQUEST)
+
 
     # Save uploaded files to temp files
     ext1 = os.path.splitext(nid_image.name)[1] or '.jpg'
@@ -99,6 +105,8 @@ def register_user(request):
             'similarity_score': score,
             'face_verified': True
         }, status=status.HTTP_201_CREATED)
+
+
 
     print("=== SERIALIZER ERRORS ===", serializer.errors)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

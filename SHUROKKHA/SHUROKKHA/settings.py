@@ -46,8 +46,10 @@ INSTALLED_APPS = [
     'firestation',
     'emergencyReport',
     'app_auth',
+
     'medical',
     'eunit',
+    'nid_verification',
 
 ]
 
@@ -150,14 +152,16 @@ AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend'
 ]
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
-
-
+#Farhan-Eigula ami add korsi for Flutter and CloudFlared link, pull er shomoi jhamela dile add these too
 CSRF_TRUSTED_ORIGINS = [
+
     "https://inbox-believe-gentleman-black.trycloudflare.com", 
 ]
 
 OPENROUTER_API_KEY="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"
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
