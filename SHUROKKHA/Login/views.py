@@ -12,8 +12,44 @@ from rest_framework.permissions import IsAuthenticated
 from .serializers import TaskSerializer
 from firestation.models import FireStation,Location
 from firestation.forms import FireStationForm
-from emergencyReport.models import FireReport
+from medical.models import Hospital,Location
+from medical.forms import HospitalForm
+from emergencyReport.models import FireReport,MedicalReport
 from django.views.decorators.csrf import csrf_exempt
+@login_required
+def register_hospital(request):
+    if request.user.role != 'admin':
+        return redirect('redirect_user')
+
+    if request.method == 'POST':
+        form = HospitalForm(request.POST)
+        if form.is_valid():
+            hospital = form.save(commit=False)
+            hospital.password = "hospital123"  # or any default
+
+            latitude = request.POST.get("latitude")
+            longitude = request.POST.get("longitude")
+
+            if latitude and longitude:
+                location = Location.objects.create(
+                    latitude=latitude,
+                    longitude=longitude
+                )
+                hospital.location = location  # ✅ assign the saved instance
+
+            hospital.save()
+            return redirect('admin_dashboard')  # or any desired page
+    else:
+        form = HospitalForm()
+
+    return render(request, 'login/register_hospital.html', {'form': form})
+@login_required
+def hospital_list(request):
+    if request.user.role != 'admin':
+        return redirect('redirect_user')
+
+    hospitals = Hospital.objects.all()
+    return render(request, 'login/hospital_list.html', {'hospitals': hospitals})
 
 @login_required
 def add_fire_station(request):
@@ -46,20 +82,66 @@ def fire_station_list(request):
         return redirect('redirect_user')
     stations = FireStation.objects.all()
     return render(request, 'login/fire_station_list.html', {'stations': stations})
-
+@login_required
 # Admin operator functions
+def verify_fire_report(request):
+    if request.method == 'POST':
+        report_id = request.POST.get('report_id')
+        try:
+            report = FireReport.objects.get(id=report_id)
+            report.operator_status = 'assigned'
+            report.assigned_operator=request.user
+            report.save()
+        except FireReport.DoesNotExist:
+            pass
+    return redirect('operator_dashboard')
+from django.db.models import Q
 @login_required
 def operator_dashboard(request):
-    all_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station').all()
+    user = request.user
 
-    # Filter unverified reports where user rating is negative
-    unverified_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station')\
-        .filter(operator_status='registered', submitted_by__rating__lt=0)
+    # 🔥 Fire Reports
+    all_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station')\
+        .filter(operator_status='registered') | FireReport.objects.filter(assigned_operator=user)
+
+    unverified_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station').filter(
+    Q(operator_status='registered', assigned_operator__isnull=True, submitted_by__rating__lt=0) |
+    Q(assigned_operator=user, submitted_by__rating__lt=0)
+)
+
+
+    # 🚑 Medical Reports
+    medical_serious = MedicalReport.objects.filter(
+        category='serious', operator_status='registered'
+    ) | MedicalReport.objects.filter(assigned_operator=user)
+
+    medical_all = MedicalReport.objects.filter(operator_status='registered') | MedicalReport.objects.filter(assigned_operator=user)
 
     return render(request, 'login/operator_dashboard.html', {
-        'all_reports': all_reports,
-        'unverified_reports': unverified_reports,
+        'all_reports': all_reports.distinct(),
+        'unverified_reports': unverified_reports.distinct(),
+        'medical_serious': medical_serious.distinct(),
+        'medical_all': medical_all.distinct(),
     })
+
+from django.contrib.auth.decorators import login_required
+from django.views.decorators.csrf import csrf_exempt
+from django.shortcuts import redirect, get_object_or_404
+from emergencyReport.models import MedicalReport
+
+@login_required
+@csrf_exempt
+def mark_report_assigned2(request):
+    if request.method == 'POST':
+        report_id = request.POST.get('report_id')
+        report = get_object_or_404(MedicalReport, id=report_id)
+
+        if report.operator_status != 'assigned':
+            report.operator_status = 'assigned'
+            report.assigned_operator = request.user
+            report.save()
+
+    return redirect('operator_dashboard')
 
 @csrf_exempt
 @login_required
@@ -68,8 +150,10 @@ def mark_report_assigned(request):
         report_id = request.POST.get('report_id')
         try:
             report = FireReport.objects.get(id=report_id)
-            report.operator_status = 'assigned'
-            report.save()
+            if report.operator_status != 'assigned':
+             report.operator_status = 'assigned'
+             report.assigned_operator = request.user
+             report.save()
         except FireReport.DoesNotExist:
             pass
     return redirect(request.META.get('HTTP_REFERER', '/'))
@@ -233,3 +317,125 @@ class TaskViewSet(viewsets.ModelViewSet):
 
 def live_map_view(request):
     return render(request, 'login/live_map.html')
+from django.shortcuts import get_object_or_404, redirect
+from django.contrib import messages
+from emergencyReport.models import MedicalReport
+from eunit.models import eunitDriver
+from geopy.distance import geodesic as geopy_distance
+from django.contrib.auth.decorators import login_required
+from django.views.decorators.csrf import csrf_exempt
+
+@csrf_exempt
+def assign_medical_report(request, report_id):
+    if request.method != 'POST':
+        return redirect('operator_dashboard')
+
+    # Fetch the medical report
+    report = get_object_or_404(MedicalReport, id=report_id)
+
+    if report.assigned_driver:
+        messages.warning(request, "ℹ️ This report is already assigned.")
+        return redirect('operator_dashboard')
+
+    report_location = (report.location.latitude, report.location.longitude)
+
+    # 🔍 Find all available ambulance drivers
+    drivers = eunitDriver.objects.filter(
+        hospital__isnull=False,  # Must be linked to a hospital
+        is_available=True,
+        latitude__isnull=False,
+        longitude__isnull=False
+    )
+    print(f"🔍 Found {drivers.count()} available drivers")
+
+    if not drivers.exists():
+        messages.error(request, "❌ No available ambulance drivers found.")
+        return redirect('operator_dashboard')
+
+    # Find the closest driver using geopy
+    closest_driver = min(
+        drivers,
+        key=lambda d: geopy_distance(report_location, (d.latitude, d.longitude)).km
+    )
+    distance_km = geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km
+    print(f"✅ Closest driver: {closest_driver.username} at {distance_km:.2f} km")
+
+    # Assign driver to report
+    report.assigned_driver = closest_driver
+    report.assigned_operator = request.user
+    report.status = 'accepted'
+    report.operator_status = 'assigned'
+    report.save()
+
+    # Mark driver as unavailable
+    closest_driver.is_available = False
+    closest_driver.save()
+
+    messages.success(
+        request,
+        f"✅ Assigned driver {closest_driver.username} (distance: {geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km:.2f} km)"
+    )
+
+    return redirect('operator_dashboard')
+from emergencyReport.models import FireReport
+from eunit.models import eunitDriver
+from geopy.distance import geodesic as geopy_distance
+from django.views.decorators.csrf import csrf_exempt
+from django.shortcuts import get_object_or_404, redirect
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+
+@csrf_exempt
+@login_required
+def assign_fire_report(request, report_id):
+    if request.method != 'POST':
+        return redirect('operator_dashboard')
+
+    # Fetch the fire report
+    report = get_object_or_404(FireReport, id=report_id)
+
+    # Check if already assigned
+    if report.assigned_driver:
+        messages.warning(request, "ℹ️ This fire report is already assigned.")
+        return redirect('operator_dashboard')
+
+    report_location = (report.location.latitude, report.location.longitude)
+
+    # 🔍 Find all available fire drivers
+    drivers = eunitDriver.objects.filter(
+        fire__isnull=False,         # Linked to a fire station
+        is_available=True,
+        latitude__isnull=False,
+        longitude__isnull=False
+    )
+    print(f"🔥 Found {drivers.count()} available fire drivers")
+
+    if not drivers.exists():
+        messages.error(request, "❌ No available fire unit drivers found.")
+        return redirect('operator_dashboard')
+
+    # Find the closest driver using geopy
+    closest_driver = min(
+        drivers,
+        key=lambda d: geopy_distance(report_location, (d.latitude, d.longitude)).km
+    )
+    distance_km = geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km
+    print(f"✅ Closest fire driver: {closest_driver.username} at {distance_km:.2f} km")
+
+    # Assign driver to report
+    report.assigned_driver = closest_driver
+    report.assigned_operator = request.user
+    report.status = 'accepted'
+    report.operator_status = 'assigned'
+    report.save()
+
+    # Mark driver as unavailable
+    closest_driver.is_available = False
+    closest_driver.save()
+
+    messages.success(
+        request,
+        f"🔥 Assigned fire driver {closest_driver.username} (distance: {distance_km:.2f} km)"
+    )
+
+    return redirect('operator_dashboard')
