@@ -90,11 +90,12 @@ def verify_fire_report(request):
         try:
             report = FireReport.objects.get(id=report_id)
             report.operator_status = 'assigned'
+            report.assigned_operator=request.user
             report.save()
         except FireReport.DoesNotExist:
             pass
     return redirect('operator_dashboard')
-
+from django.db.models import Q
 @login_required
 def operator_dashboard(request):
     user = request.user
@@ -103,9 +104,11 @@ def operator_dashboard(request):
     all_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station')\
         .filter(operator_status='registered') | FireReport.objects.filter(assigned_operator=user)
 
-    unverified_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station')\
-        .filter(operator_status='registered', submitted_by__rating__lt=0) | FireReport.objects.filter(
-            assigned_operator=user, submitted_by__rating__lt=0)
+    unverified_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station').filter(
+    Q(operator_status='registered', assigned_operator__isnull=True, submitted_by__rating__lt=0) |
+    Q(assigned_operator=user, submitted_by__rating__lt=0)
+)
+
 
     # 🚑 Medical Reports
     medical_serious = MedicalReport.objects.filter(

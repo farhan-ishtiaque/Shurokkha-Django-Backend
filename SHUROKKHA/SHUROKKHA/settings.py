@@ -157,7 +157,7 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 
 CSRF_TRUSTED_ORIGINS = [
-    "https://guided-booking-incl-exactly.trycloudflare.com", 
+    "https://inbox-believe-gentleman-black.trycloudflare.com", 
 ]
 
 OPENROUTER_API_KEY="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"

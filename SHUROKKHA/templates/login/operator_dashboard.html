@@ -68,11 +68,18 @@
                 <form method="post" action="{% url 'verify_fire_report' %}">
                   {% csrf_token %}
                   <input type="hidden" name="report_id" value="{{ report.id }}">
-                  {% if report.operator_status == 'registered' %}
-                    <button type="submit" class="btn btn-outline-warning">📝 Mark as Assigned</button>
-                  {% else %}
-                    <span class="badge bg-success">✅ Assigned</span>
-                  {% endif %}
+                  {% if report.assigned_operator == request.user %}
+  <span class="badge bg-success">✅ Assigned to You</span>
+{% elif report.operator_status == 'registered' %}
+  <form method="post" action="{% url 'verify_fire_report' %}">
+    {% csrf_token %}
+    <input type="hidden" name="report_id" value="{{ report.id }}">
+    <button type="submit" class="btn btn-outline-warning">📝 Mark as Assigned</button>
+  </form>
+{% else %}
+  <span class="badge bg-secondary">Assigned to Someone Else</span>
+{% endif %}
+
                 </form>
                 <form method="post" action="{% url 'assign_fire_report' report.id %}">
   {% csrf_token %}
