@@ -46,7 +46,9 @@ INSTALLED_APPS = [
     'firestation',
     'emergencyReport',
     'app_auth',
-
+    'medical',
+    'eunit',
+    'nid_verification',
 ]
 
 MIDDLEWARE = [
@@ -153,6 +155,8 @@ AUTHENTICATION_BACKENDS = [
 CSRF_TRUSTED_ORIGINS = [
     "https://brave-albert-order-franchise.trycloudflare.com",  # Replace with your current tunnel domain
 ]
+
+OPENROUTER_API_KEY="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"
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 

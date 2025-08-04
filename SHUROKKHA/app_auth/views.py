@@ -3,11 +3,37 @@ from rest_framework.response import Response
 from rest_framework import status
 from .serializers import AppUserSerializer
 from rest_framework.authtoken.models import Token
-from .models import AppUser,AppUserToken
+from .models import AppUser, AppUserToken
 from django.contrib.auth.hashers import check_password
 from django.core.exceptions import ObjectDoesNotExist
 import nid_verify_test
 from django.conf import settings
+import os
+
+from deepface import DeepFace
+import tempfile
+from PIL import Image
+import os
+import tempfile
+from deepface import DeepFace
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from rest_framework import status
+from .serializers import AppUserSerializer  # Update path as needed
+
+def calculate_similarity_score(result):
+    distance = result.get('distance', 1.0)
+    threshold = result.get('threshold', 0.68)
+
+    distance = min(distance, 1.5)
+
+    if distance <= threshold:
+        score = 100 - (distance / threshold) * 50
+    else:
+        score = max(0, 50 - ((distance - threshold) / (1.5 - threshold)) * 50)
+
+    return round(score, 1)
+
 
 
 @api_view(['POST'])
@@ -19,61 +45,71 @@ def register_user(request):
     flat_data = {key: request.data.get(key) for key in request.data}
     flat_files = {key: request.FILES.get(key) for key in request.FILES}
 
+    print("=== FLATTENED DATA ===", flat_data)
+    print("=== FLATTENED FILES ===", flat_files)
+
+
     nid_image = flat_files.get('nid_front_image')
     selfie_image = flat_files.get('selfie_image')
 
     if not nid_image or not selfie_image:
         return Response({'error': 'NID and selfie images are required'}, status=status.HTTP_400_BAD_REQUEST)
 
-    user_firstname = flat_data.get('first_name', '')
-    user_lastname = flat_data.get('last_name', '')
-    user_name = f"{user_firstname} {user_lastname}".strip().lower()
-    user_nid = flat_data.get('nid_number')
 
-    # NID text verification
-    score = nid_verify_test.verify_nid_fields(user_name, user_nid, nid_image)
+    # Save uploaded files to temp files
+    ext1 = os.path.splitext(nid_image.name)[1] or '.jpg'
+    ext2 = os.path.splitext(selfie_image.name)[1] or '.jpg'
 
-    if isinstance(score, dict) and score.get('status') == 'error':
-        return Response({'error': score['message']}, status=status.HTTP_400_BAD_REQUEST)
-
-    if score < 80:
-        return Response({'error': 'NID verification failed', 'match_score': score}, status=status.HTTP_400_BAD_REQUEST)
-
-    # Save images temporarily for face verification
-    import os
-    from django.conf import settings
-    os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
-
-    temp_nid_path = os.path.join(settings.MEDIA_ROOT, f"temp_nid_{nid_image.name}")
-    temp_selfie_path = os.path.join(settings.MEDIA_ROOT, f"temp_selfie_{selfie_image.name}")
-
-    with open(temp_nid_path, 'wb+') as f:
+    with tempfile.NamedTemporaryFile(delete=False, suffix=ext1) as nid_temp:
         for chunk in nid_image.chunks():
-            f.write(chunk)
-    with open(temp_selfie_path, 'wb+') as f:
+            nid_temp.write(chunk)
+        nid_temp_path = nid_temp.name
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=ext2) as selfie_temp:
         for chunk in selfie_image.chunks():
-            f.write(chunk)
+            selfie_temp.write(chunk)
+        selfie_temp_path = selfie_temp.name
 
-    # Face match
-    from .utils import compare_faces
-    match, message = compare_faces(temp_nid_path, temp_selfie_path)
+    try:
+        result = DeepFace.verify(
+            img1_path=nid_temp_path,
+            img2_path=selfie_temp_path,
+            enforce_detection=True
+        )
+        score = calculate_similarity_score(result)
+        verified = result.get("verified", False)
+        print(f"✅ DeepFace Result: {result}")
+    except Exception as e:
+        # Cleanup temp files
+        os.remove(nid_temp_path)
+        os.remove(selfie_temp_path)
+        return Response({'error': f'Face verification failed: {str(e)}'}, status=400)
 
-    # Clean up
-    if os.path.exists(temp_nid_path): os.remove(temp_nid_path)
-    if os.path.exists(temp_selfie_path): os.remove(temp_selfie_path)
+    # Cleanup temp files
+    os.remove(nid_temp_path)
+    os.remove(selfie_temp_path)
 
-    if not match:
-        return Response({'error': 'Face mismatch: ' + message}, status=status.HTTP_400_BAD_REQUEST)
+    if not verified:
+        return Response({
+            'error': 'Face mismatch detected.',
+            'similarity_score': score,
+            'details': result
+        }, status=403)
 
-    # Proceed with user creation
+    # Continue to save user
     serializer = AppUserSerializer(data={**flat_data, **flat_files})
     if serializer.is_valid():
         serializer.save()
-        return Response({'message': 'User registered successfully'}, status=status.HTTP_201_CREATED)
+        return Response({
+            'message': 'User registered successfully',
+            'similarity_score': score,
+            'face_verified': True
+        }, status=status.HTTP_201_CREATED)
 
+
+
+    print("=== SERIALIZER ERRORS ===", serializer.errors)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-
 
 
 @api_view(['POST'])

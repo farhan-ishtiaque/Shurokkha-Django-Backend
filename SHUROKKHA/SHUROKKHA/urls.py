@@ -26,8 +26,8 @@ from django.conf.urls.static import static  # ✅ REQUIRED
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('police/', include('police.urls')),
-    path('fire/', include('firestation.urls')),  # 👈 works like 'police/'
-
+    path('fire/', include('firestation.urls')),  
+   path('medical/', include('medical.urls')),  
  
 path('login/', views.custom_login, name='login'),
 

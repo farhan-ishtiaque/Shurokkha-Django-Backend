@@ -7,7 +7,6 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('app_auth', '0004_appuser_allergies_appuser_blood_group_and_more'),
-        ('app_auth', '0004_rename_fire_report_score_appuser_rating'),
     ]
 
     operations = [
