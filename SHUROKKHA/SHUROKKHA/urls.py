@@ -45,7 +45,7 @@ path('login/', views.custom_login, name='login'),
     path('api/users/', include('app_auth.urls')),
 
     # Emergency report API
-    path('api/users/fire_service/', include('emergencyReport.urls')),
+    path('api/users/emergency_service/', include('emergencyReport.urls')),
 ]
 
 

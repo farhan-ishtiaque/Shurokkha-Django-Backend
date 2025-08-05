@@ -36,7 +36,7 @@ class FireReport(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     timestamp = models.DateTimeField(auto_now_add=True)
     assigned_station = models.ForeignKey(FireStation, null=True, blank=True, on_delete=models.SET_NULL)
-    assigned_operator = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)  # ✅ Add this line
+    assigned_operator = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL) 
     assigned_driver=models.ForeignKey(eunitDriver, null=True, blank=True, on_delete=models.SET_NULL)
     operator_status = models.CharField(
         max_length=20,

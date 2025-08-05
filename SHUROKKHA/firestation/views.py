@@ -7,8 +7,11 @@ from django.contrib.auth.hashers import make_password, check_password
 from django.shortcuts import get_object_or_404
 from firebase_admin import firestore
 from SHUROKKHA.firebase_config import db
-
-
+from django.shortcuts import render, redirect
+from django.views.decorators.csrf import csrf_exempt
+from django.contrib.auth import get_user_model
+from emergencyReport.models import FireReport
+from app_auth.models import AppUser
 
 def fire_login_view(request):
     if request.method == "POST":
@@ -28,35 +31,13 @@ def fire_login_view(request):
 
     return render(request, "fire/login.html")
 
-
-from django.shortcuts import render, redirect
-from django.views.decorators.csrf import csrf_exempt
-from django.contrib.auth import get_user_model
-from .models import FireStation
-from emergencyReport.models import FireReport
-from app_auth.models import AppUser
-
-from django.shortcuts import render, redirect
-from .models import FireStation
-from emergencyReport.models import FireReport
-
-
 def firestation_dashboard(request):
     station_id = request.session.get("fire_station_id")
-
-    # Redirect to login if not logged in
     if not station_id:
         return redirect("fire_login")
 
-    # Retrieve station with its location
     station = FireStation.objects.select_related("location").get(station_id=station_id)
 
-    # Get reports assigned to this station
-    reports = FireReport.objects.filter(assigned_station=station).select_related(
-        "location", "submitted_by"
-    )
-
-    # Extract lat/lng if location exists
     fire_lat = station.location.latitude if station.location else 0.0
     fire_lng = station.location.longitude if station.location else 0.0
 
@@ -64,9 +45,9 @@ def firestation_dashboard(request):
         request,
         "fire/dashboard.html",
         {
-            "reports": reports,
             "fire_lat": fire_lat,
             "fire_lng": fire_lng,
+            "station_id": station.station_id,
             "station_name": station.name,
         },
     )

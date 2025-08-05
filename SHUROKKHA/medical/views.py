@@ -11,6 +11,10 @@ from app_auth.models import AppUser
 from eunit.models import eunitDriver
 from geopy.distance import distance as geopy_distance
 from django.http import HttpResponse
+from firebase_admin import firestore
+from SHUROKKHA.firebase_config import db
+from django.http import JsonResponse
+
 
 def hospital_login_view(request):
     if request.method == 'POST':
@@ -158,6 +162,20 @@ def register_driver(request):
                 license_validity=validity,
                 dob=dob
             )
+            db.collection("ambulance_drivers").document(str(eunitDriver.unit_id)).set({
+      "first_name": first_name,
+    "last_name": last_name,
+    "username": username,
+    "address": address,
+    "nid_number": nid,
+    "phone_number": phone,
+    "license_number": license_no,
+    "license_validity": validity,
+    "dob": dob,
+    "unit_id": unit_id,
+    "is_available": True,
+})
+
             return redirect('medical_dashboard')  # Redirect properly
 
     # GET method – prefill next unit ID
@@ -211,9 +229,48 @@ def assign_medical_report(request, report_id):
     report.status = 'accepted'
     report.save()
 
+    # Update Firestore document
+    db.collection("medical_reports").document(str(report.id)).update({
+    "assigned_hospital": hospital.name,
+    "assigned_driver": f"{closest_driver.first_name} {closest_driver.last_name}",
+    "status": report.status,
+    "assignment_timestamp": firestore.SERVER_TIMESTAMP,
+})
+
     # Mark driver as unavailable
     closest_driver.is_available = False
     closest_driver.save()
 
     messages.success(request, f"✅ Driver {closest_driver.first_name} assigned successfully.")
     return redirect('medical_dashboard')
+def get_driver_locations(request):
+    drivers_ref = db.collection('ambulance_drivers') #referance to drivers collection
+    drivers = drivers_ref.stream() #fetches driver's document one by one as generator of doc
+
+    driver_data = []
+    for doc in drivers:
+        data = doc.to_dict() #doc to dict easy due to fetch
+        location = data.get('location') #automatically converted into geopoint
+        if location:
+            driver_data.append({
+                'unit_id': doc.id,
+                'lat': location.latitude, 
+                'lng': location.longitude,
+                'name': f"{data.get('first_name', '')} {data.get('last_name', '')}",
+                'last_updated': str(data.get('last_updated')) #timestamp to string
+            })
+
+    return JsonResponse({'drivers': driver_data})
+#<script>
+#function fetchDriverLocations() {
+  #fetch('/get_driver_locations/')
+    #.then(response => response.json())
+   # .then(data => {
+    #  const drivers = data.drivers;
+    #  updateMapMarkers(drivers); // Your map logic goes here
+   # });
+#}
+
+#setInterval(fetchDriverLocations, 5000); // Refresh every 5 seconds
+#</script>
+#AJAX  from html to call Django, and Django uses Firebase to read the data.

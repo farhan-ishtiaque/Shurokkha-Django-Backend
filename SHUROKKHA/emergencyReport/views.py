@@ -3,19 +3,15 @@ from django.views.decorators.csrf import csrf_exempt
 from django.core.exceptions import ObjectDoesNotExist
 from django.contrib.auth import get_user_model
 from django.conf import settings
-
 from app_auth.models import AppUser, AppUserToken
 from emergencyReport.models import FireReport, MedicalReport, Location
 from firestation.models import FireStation
-
 from geopy.distance import distance as geopy_distance
 from firebase_admin import firestore
 from SHUROKKHA.firebase_config import db
-
-from .utils import classify_medical_case  # Ensure this exists
-
+from .utils import classify_medical_case 
 import traceback
-
+import json
 
 
 
@@ -36,7 +32,6 @@ def create_fire_report(request):
     except AppUserToken.DoesNotExist:
         return JsonResponse({"error": "Invalid token"}, status=401)
 
-    # Extract and validate input
     try:
         latitude = float(request.POST.get("latitude"))
         longitude = float(request.POST.get("longitude"))
@@ -78,7 +73,7 @@ def create_fire_report(request):
 
 
         # Decide if user is trusted enough for auto-assignment
-        if user.rating >= 0:  # ✅ assuming 'rating' is the trust score field
+        if user.rating >= 0: 
 
             assigned_station, distance_km = find_nearest_fire_station(latitude, longitude)
         else:
@@ -122,23 +117,18 @@ def create_fire_report(request):
         traceback.print_exc() 
         return JsonResponse({'error': str(e)}, status=500)
 
-from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
-from django.conf import settings
-import json
-import traceback
 
 @csrf_exempt
 def create_medical_report(request):
     if request.method != 'POST':
         return JsonResponse({'error': 'Only POST requests are allowed.'}, status=405)
 
-    # Step 1: Validate Token
+    #Validates Token
     auth_header = request.headers.get('Authorization')
     if not auth_header or not auth_header.startswith('Token '):
         return JsonResponse({'error': 'Missing or invalid token format'}, status=401)
 
-    token_key = auth_header.replace('Token ', '').strip()
+    token_key = auth_header.replace('Token ', '').strip() #trims to get only token value
 
     try:
         user_token = AppUserToken.objects.get(key=token_key)
@@ -147,8 +137,7 @@ def create_medical_report(request):
         return JsonResponse({'error': 'Invalid token'}, status=401)
 
     try:
-        # Step 2: Parse JSON Body
-        data = json.loads(request.body)
+        data = json.loads(request.body) #json to dictionary
         description = data.get('description')
         latitude = data.get('latitude')
         longitude = data.get('longitude')
@@ -160,21 +149,18 @@ def create_medical_report(request):
         latitude = float(latitude)
         longitude = float(longitude)
 
-        # Step 3: Create Location
         location = Location.objects.create(
             address=address,
             latitude=latitude,
             longitude=longitude,
         )
 
-        # Step 4: Use DeepSeek to classify
         classification = classify_medical_case(description, settings.OPENROUTER_API_KEY)
         print("🔍 DeepSeek Raw Classification Response:", classification)
 
         category = classification.get("category", "moderate")
         advice = classification.get("advice", "")
 
-        # Step 5: Create the report
         report = MedicalReport.objects.create(
             description=description,
             submitted_by=user,
@@ -184,7 +170,18 @@ def create_medical_report(request):
             category=category,
             ai_advice=advice 
         )
-
+        db.collection("medical_reports").document(str(report.id)).set({   #.set will override documents inside collection
+    "description": description, 
+    "address": address,
+    "latitude": latitude,
+    "longitude": longitude,
+    "timestamp": firestore.SERVER_TIMESTAMP,
+    "status": report.status,
+    "user_id": user.id,
+    "category": report.category,
+    "ai_advice": report.ai_advice,
+    "operator_status": report.operator_status,
+})
         response = {
             'message': 'Medical report submitted successfully',
             'report_id': report.id,

@@ -22,15 +22,15 @@ from rest_framework import status
 from .serializers import AppUserSerializer  # Update path as needed
 
 def calculate_similarity_score(result):
-    distance = result.get('distance', 1.0)
-    threshold = result.get('threshold', 0.68)
+    distance = result.get('distance', 1.0) #distance from deep face result by default 1
+    threshold = result.get('threshold', 0.68) #maximum distance for face match
 
-    distance = min(distance, 1.5)
+    distance = min(distance, 1.5) #avoids outiers greater than 1.5
 
     if distance <= threshold:
         score = 100 - (distance / threshold) * 50
     else:
-        score = max(0, 50 - ((distance - threshold) / (1.5 - threshold)) * 50)
+        score = max(0, 50 - ((distance - threshold) / (1.5 - threshold)) * 50)# scale down 0-50 if doesnt match
 
     return round(score, 1)
 
@@ -42,28 +42,28 @@ def register_user(request):
     print("=== RECEIVED FILES ===", request.FILES)
 
     # Extract and flatten data
-    flat_data = {key: request.data.get(key) for key in request.data}
+    flat_data = {key: request.data.get(key) for key in request.data} #converting to dictionary
     flat_files = {key: request.FILES.get(key) for key in request.FILES}
 
     print("=== FLATTENED DATA ===", flat_data)
     print("=== FLATTENED FILES ===", flat_files)
 
 
-    nid_image = flat_files.get('nid_front_image')
+    nid_image = flat_files.get('nid_front_image') #uploaded file by key name
     selfie_image = flat_files.get('selfie_image')
 
     if not nid_image or not selfie_image:
         return Response({'error': 'NID and selfie images are required'}, status=status.HTTP_400_BAD_REQUEST)
 
 
-    # Save uploaded files to temp files
-    ext1 = os.path.splitext(nid_image.name)[1] or '.jpg'
+    # Save uploaded files to temp files on disk
+    ext1 = os.path.splitext(nid_image.name)[1] or '.jpg' #default jpg otherwise take extension
     ext2 = os.path.splitext(selfie_image.name)[1] or '.jpg'
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=ext1) as nid_temp:
+    with tempfile.NamedTemporaryFile(delete=False, suffix=ext1) as nid_temp: #keep it after done so delete=false
         for chunk in nid_image.chunks():
-            nid_temp.write(chunk)
-        nid_temp_path = nid_temp.name
+            nid_temp.write(chunk) #write part by part to server's disk prevent server crash for large files
+        nid_temp_path = nid_temp.name #saves file path
 
     with tempfile.NamedTemporaryFile(delete=False, suffix=ext2) as selfie_temp:
         for chunk in selfie_image.chunks():

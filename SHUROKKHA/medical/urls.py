@@ -12,4 +12,5 @@ path('login/', views.hospital_login_view, name='medical_login'),
     path('register-driver/', views.register_driver, name='hospital_register_driver'),
     path('assign-report/<int:report_id>/', views.assign_medical_report, name='assign_medical_report'),
      path('logout/', views.hospital_logout_view, name='medical_logout'),
+     path('get_driver_locations/', views.get_driver_locations, name='get_driver_locations'),
 ]

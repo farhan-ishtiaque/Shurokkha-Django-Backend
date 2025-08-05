@@ -9,6 +9,7 @@ from police.forms import PoliceStationForm
 from police.models import  PoliceStation
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
+from geopy.distance import geodesic as geopy_distance
 from .serializers import TaskSerializer
 from firestation.models import FireStation,Location
 from firestation.forms import FireStationForm
@@ -16,6 +17,9 @@ from medical.models import Hospital,Location
 from medical.forms import HospitalForm
 from emergencyReport.models import FireReport,MedicalReport
 from django.views.decorators.csrf import csrf_exempt
+from eunit.models import eunitDriver
+from geopy.distance import geodesic as geopy_distance
+from firebase_admin import firestore
 @login_required
 def register_hospital(request):
     if request.user.role != 'admin':
@@ -102,7 +106,7 @@ def operator_dashboard(request):
 
     # 🔥 Fire Reports
     all_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station')\
-        .filter(operator_status='registered') | FireReport.objects.filter(assigned_operator=user)
+        .filter(Q(operator_status='registered') | Q(assigned_operator=user)) #Q Used to construct complex queries with OR / AND / NOT
 
     unverified_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station').filter(
     Q(operator_status='registered', assigned_operator__isnull=True, submitted_by__rating__lt=0) |
@@ -123,11 +127,6 @@ def operator_dashboard(request):
         'medical_serious': medical_serious.distinct(),
         'medical_all': medical_all.distinct(),
     })
-
-from django.contrib.auth.decorators import login_required
-from django.views.decorators.csrf import csrf_exempt
-from django.shortcuts import redirect, get_object_or_404
-from emergencyReport.models import MedicalReport
 
 @login_required
 @csrf_exempt
@@ -245,10 +244,10 @@ def change_password(request):
         if form.is_valid():
             user = form.save()
             update_session_auth_hash(request, user)
-            messages.success(request, '✅ Your password was successfully updated!')
+            messages.success(request, 'Your password was successfully updated!')
             return redirect('operator_dashboard')
         else:
-            messages.error(request, '⚠ Please correct the error below.')
+            messages.error(request, ' Please correct the error below.')
     else:
         form = PasswordChangeForm(user=request.user)
     return render(request, 'login/change_password.html', {'form': form})
@@ -317,15 +316,11 @@ class TaskViewSet(viewsets.ModelViewSet):
 
 def live_map_view(request):
     return render(request, 'login/live_map.html')
-from django.shortcuts import get_object_or_404, redirect
-from django.contrib import messages
-from emergencyReport.models import MedicalReport
-from eunit.models import eunitDriver
-from geopy.distance import geodesic as geopy_distance
-from django.contrib.auth.decorators import login_required
-from django.views.decorators.csrf import csrf_exempt
+
+
 
 @csrf_exempt
+@login_required
 def assign_medical_report(request, report_id):
     if request.method != 'POST':
         return redirect('operator_dashboard')
@@ -334,14 +329,14 @@ def assign_medical_report(request, report_id):
     report = get_object_or_404(MedicalReport, id=report_id)
 
     if report.assigned_driver:
-        messages.warning(request, "ℹ️ This report is already assigned.")
+        messages.warning(request, "This report is already assigned.")
         return redirect('operator_dashboard')
 
     report_location = (report.location.latitude, report.location.longitude)
 
     # 🔍 Find all available ambulance drivers
     drivers = eunitDriver.objects.filter(
-        hospital__isnull=False,  # Must be linked to a hospital
+        hospital__isnull=False,
         is_available=True,
         latitude__isnull=False,
         longitude__isnull=False
@@ -349,16 +344,16 @@ def assign_medical_report(request, report_id):
     print(f"🔍 Found {drivers.count()} available drivers")
 
     if not drivers.exists():
-        messages.error(request, "❌ No available ambulance drivers found.")
+        messages.error(request, " No available ambulance drivers found.")
         return redirect('operator_dashboard')
 
     # Find the closest driver using geopy
     closest_driver = min(
         drivers,
-        key=lambda d: geopy_distance(report_location, (d.latitude, d.longitude)).km
+        key=lambda d: geopy_distance(report_location, (d.latitude, d.longitude)).km #lamba .d driver object is short inline function to store object rather than value of distance
     )
     distance_km = geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km
-    print(f"✅ Closest driver: {closest_driver.username} at {distance_km:.2f} km")
+    print(f" Closest driver: {closest_driver.username} at {distance_km:.2f} km")
 
     # Assign driver to report
     report.assigned_driver = closest_driver
@@ -371,22 +366,29 @@ def assign_medical_report(request, report_id):
     closest_driver.is_available = False
     closest_driver.save()
 
+    # ✅ Update Firestore
+    db = firestore.client()
+    db.collection("medical_reports").document(str(report.id)).update({
+        "assigned_driver": closest_driver.username,
+        "driver_latitude": closest_driver.latitude,
+        "driver_longitude": closest_driver.longitude,
+        "status": report.status,
+        "operator": request.user.username,
+        "operator_status": report.operator_status,
+        "assignment_timestamp": firestore.SERVER_TIMESTAMP,
+    })
+
     messages.success(
         request,
-        f"✅ Assigned driver {closest_driver.username} (distance: {geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km:.2f} km)"
+        f"Assigned driver {closest_driver.username} (distance: {distance_km:.2f} km)"
     )
 
     return redirect('operator_dashboard')
-from emergencyReport.models import FireReport
-from eunit.models import eunitDriver
-from geopy.distance import geodesic as geopy_distance
-from django.views.decorators.csrf import csrf_exempt
-from django.shortcuts import get_object_or_404, redirect
-from django.contrib import messages
-from django.contrib.auth.decorators import login_required
 
+from SHUROKKHA.firebase_config import db
 @csrf_exempt
 @login_required
+
 def assign_fire_report(request, report_id):
     if request.method != 'POST':
         return redirect('operator_dashboard')
@@ -395,47 +397,50 @@ def assign_fire_report(request, report_id):
     report = get_object_or_404(FireReport, id=report_id)
 
     # Check if already assigned
-    if report.assigned_driver:
-        messages.warning(request, "ℹ️ This fire report is already assigned.")
+    if report.assigned_station:
+        messages.warning(request, "This fire report is already assigned to a station.")
         return redirect('operator_dashboard')
 
-    report_location = (report.location.latitude, report.location.longitude)
+    user_lat = report.location.latitude
+    user_lon = report.location.longitude
 
-    # 🔍 Find all available fire drivers
-    drivers = eunitDriver.objects.filter(
-        fire__isnull=False,         # Linked to a fire station
-        is_available=True,
-        latitude__isnull=False,
-        longitude__isnull=False
-    )
-    print(f"🔥 Found {drivers.count()} available fire drivers")
+    # Find the nearest fire station
+    def find_nearest_fire_station(user_lat, user_lon):
+        user_location = (user_lat, user_lon)
+        min_distance = float("inf")
+        closest_station = None
 
-    if not drivers.exists():
-        messages.error(request, "❌ No available fire unit drivers found.")
-        return redirect('operator_dashboard')
+        for station in FireStation.objects.all():
+            station_location = (station.location.latitude, station.location.longitude)
+            dist = geopy_distance(user_location, station_location).km
+            if dist < min_distance:
+                min_distance = dist
+                closest_station = station
 
-    # Find the closest driver using geopy
-    closest_driver = min(
-        drivers,
-        key=lambda d: geopy_distance(report_location, (d.latitude, d.longitude)).km
-    )
-    distance_km = geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km
-    print(f"✅ Closest fire driver: {closest_driver.username} at {distance_km:.2f} km")
+        return closest_station, round(min_distance, 2)
 
-    # Assign driver to report
-    report.assigned_driver = closest_driver
-    report.assigned_operator = request.user
-    report.status = 'accepted'
+
+    user = report.submitted_by
+
+    assigned_station, distance_km = find_nearest_fire_station(user_lat, user_lon)
+    report.assigned_station = assigned_station
+    report.status = 'pednding'
     report.operator_status = 'assigned'
+    report.assigned_operator = request.user
     report.save()
 
-    # Mark driver as unavailable
-    closest_driver.is_available = False
-    closest_driver.save()
+        # ✅ Firestore update
+    db = firestore.client()
+    db.collection("fire_reports").document(str(report.id)).update({
+            "assigned_station": assigned_station.name if assigned_station else None,
+            "station_latitude": assigned_station.location.latitude,
+            "station_longitude": assigned_station.location.longitude,
+            "status": report.status,
+            "operator_status": report.operator_status,
+            "operator": request.user.username,
+            "assignment_timestamp": firestore.SERVER_TIMESTAMP,
+        })
 
-    messages.success(
-        request,
-        f"🔥 Assigned fire driver {closest_driver.username} (distance: {distance_km:.2f} km)"
-    )
+    messages.success(request, f"Assigned to {assigned_station.name} ({distance_km} km away)")
 
     return redirect('operator_dashboard')

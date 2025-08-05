@@ -48,7 +48,6 @@ INSTALLED_APPS = [
     'app_auth',
     'medical',
     'eunit',
-    'nid_verification',
 ]
 
 MIDDLEWARE = [

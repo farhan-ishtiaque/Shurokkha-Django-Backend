@@ -52,47 +52,44 @@
           <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#fire-all">📋 All Cases</a></li>
         </ul>
         <div class="tab-content">
-          <!-- FIRE UNVERIFIED -->
-          <div class="tab-pane fade show active" id="fire-unverified">
-            {% for report in unverified_reports %}
-            <div class="card mb-3">
-              <div class="card-body">
-                <h5>{{ report.description }}</h5>
-                <p><strong>Location:</strong> {{ report.location.address }}<br>
-                  <a href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}" 
-                     target="_blank" class="btn btn-sm btn-outline-primary ms-2">
-                    📍 View on Map
-                  </a>
-                </p>
-                <p><strong>Status:</strong> {{ report.status|title }}</p>
-                <form method="post" action="{% url 'verify_fire_report' %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="report_id" value="{{ report.id }}">
-                  {% if report.assigned_operator == request.user %}
-  <span class="badge bg-success">✅ Assigned to You</span>
-{% elif report.operator_status == 'registered' %}
-  <form method="post" action="{% url 'verify_fire_report' %}">
-    {% csrf_token %}
-    <input type="hidden" name="report_id" value="{{ report.id }}">
-    <button type="submit" class="btn btn-outline-warning">📝 Mark as Assigned</button>
-  </form>
-{% else %}
-  <span class="badge bg-secondary">Assigned to Someone Else</span>
-{% endif %}
+      <!-- FIRE UNVERIFIED -->
+<div class="tab-pane fade show active" id="fire-unverified">
+  {% for report in unverified_reports %}
+  <div class="card mb-3">
+    <div class="card-body">
+      <h5>{{ report.description }}</h5>
+      <p>
+        <strong>Location:</strong> {{ report.location.address }}
+        <a href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}" 
+           target="_blank" class="btn btn-sm btn-outline-primary ms-2">
+          📍 View on Map
+        </a>
+      </p>
+      <p><strong>Status:</strong> {{ report.status|title }}</p>
 
-                </form>
-                <form method="post" action="{% url 'assign_fire_report' report.id %}">
-  {% csrf_token %}
-  <button type="submit" class="btn btn-sm btn-danger">🔥 Assign Nearest Driver</button>
-</form>
+      {% if report.assigned_operator and report.assigned_operator.id == request.user.id %}
+        <span class="badge bg-success">✅ Assigned to You</span>
+      {% elif report.operator_status == 'registered' and not report.assigned_operator %}
+        <form method="post" action="{% url 'verify_fire_report' %}">
+          {% csrf_token %}
+          <input type="hidden" name="report_id" value="{{ report.id }}">
+          <button type="submit" class="btn btn-outline-warning">📝 Mark as Assigned</button>
+        </form>
+      {% endif %}
 
-              </div>
-            </div>
-            {% empty %}
-              <div class="alert alert-success">No unverified fire reports.</div>
-            {% endfor %}
-          </div>
+      <form method="post" action="{% url 'assign_fire_report' report.id %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-danger mt-2">🔥 Assign Nearest Fire Station</button>
+      </form>
+    </div>
+  </div>
+  {% empty %}
+    <div class="alert alert-success">No unverified fire reports.</div>
+  {% endfor %}
+</div>
 
+      
+   
           <!-- FIRE ALL -->
           <div class="tab-pane fade" id="fire-all">
             {% for report in all_reports %}
@@ -127,13 +124,16 @@
                 <form method="post" action="{% url 'mark_report_assigned2' %}">
                   {% csrf_token %}
                   <input type="hidden" name="report_id" value="{{ report.id }}">
-                  {% if report.operator_status == 'registered' %}
-                    <button type="submit" class="btn btn-sm btn-outline-warning mt-1">📝 Mark as Assigned</button>
-                  {% else %}
-                    <span class="badge bg-success">✅ Assigned</span>
-                  {% endif %}
-                </form>
-                <form method="post" action="{% url 'assign_medical_report' report.id %}">
+                 
+      {% if report.assigned_operator and report.assigned_operator.id == request.user.id %}
+        <span class="badge bg-success">✅ Assigned to You</span>
+      {% elif report.operator_status == 'registered' and not report.assigned_operator %}
+        <form method="post" action="{% url 'assign_medical_report' report.id %}">
+          {% csrf_token %}
+          <input type="hidden" name="report_id" value="{{ report.id }}">
+          <button type="submit" class="btn btn-outline-warning">📝 Mark as Assigned</button>
+        </form>
+      {% endif %}
   {% csrf_token %}
   <button type="submit" class="btn btn-sm btn-outline-success mt-1">🚑 Assign Nearest Driver</button>
 </form>
