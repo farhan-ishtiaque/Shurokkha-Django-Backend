@@ -25,9 +25,9 @@ from django.conf.urls.static import static  # ✅ REQUIRED
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('police/', include('police.urls')),
-    path('fire/', include('firestation.urls')),  
-   path('medical/', include('medical.urls')),  
+    path('police/', include(('police.urls', 'police'), namespace='police')),
+    path('fire/', include(('firestation.urls', 'fire'), namespace='fire')),  
+    path('medical/', include(('medical.urls', 'medical'), namespace='medical')),  
  
 path('login/', views.custom_login, name='login'),
 
@@ -45,7 +45,7 @@ path('login/', views.custom_login, name='login'),
     path('api/users/', include('app_auth.urls')),
 
     # Emergency report API
-    path('api/users/fire_service/', include('emergencyReport.urls')),
+    path('api/users/emergency/', include('emergencyReport.urls')),
 ]
 
 
