@@ -48,29 +48,82 @@ def register_user(request):
     print("=== FLATTENED DATA ===", flat_data)
     print("=== FLATTENED FILES ===", flat_files)
 
+    # Validate required fields
+    required_fields = ['first_name', 'last_name', 'username', 'email', 'date_of_birth', 
+                      'nid_number', 'address', 'phone_number', 'password']
+    
+    missing_fields = [field for field in required_fields if not flat_data.get(field)]
+    if missing_fields:
+        return Response({
+            'error': f'Missing required fields: {", ".join(missing_fields)}'
+        }, status=status.HTTP_400_BAD_REQUEST)
 
     nid_image = flat_files.get('nid_front_image')
     selfie_image = flat_files.get('selfie_image')
 
-    if not nid_image or not selfie_image:
-        return Response({'error': 'NID and selfie images are required'}, status=status.HTTP_400_BAD_REQUEST)
+    # Provide specific error messages for missing images
+    if not nid_image:
+        return Response({
+            'error': 'NID front image is required'
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    if not selfie_image:
+        return Response({
+            'error': 'Selfie image is required for face verification'
+        }, status=status.HTTP_400_BAD_REQUEST)
 
 
-    # Save uploaded files to temp files
-    ext1 = os.path.splitext(nid_image.name)[1] or '.jpg'
-    ext2 = os.path.splitext(selfie_image.name)[1] or '.jpg'
+    # Validate image files
+    try:
+        # Check file sizes (max 10MB each)
+        max_size = 10 * 1024 * 1024  # 10MB
+        if nid_image.size > max_size:
+            return Response({
+                'error': f'NID image too large. Maximum size is 10MB, got {nid_image.size / (1024*1024):.1f}MB'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if selfie_image.size > max_size:
+            return Response({
+                'error': f'Selfie image too large. Maximum size is 10MB, got {selfie_image.size / (1024*1024):.1f}MB'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=ext1) as nid_temp:
-        for chunk in nid_image.chunks():
-            nid_temp.write(chunk)
-        nid_temp_path = nid_temp.name
+        # Save uploaded files to temp files
+        ext1 = os.path.splitext(nid_image.name)[1].lower() or '.jpg'
+        ext2 = os.path.splitext(selfie_image.name)[1].lower() or '.jpg'
+        
+        # Validate file extensions
+        allowed_extensions = ['.jpg', '.jpeg', '.png', '.bmp']
+        if ext1 not in allowed_extensions:
+            return Response({
+                'error': f'Invalid NID image format. Allowed: {", ".join(allowed_extensions)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if ext2 not in allowed_extensions:
+            return Response({
+                'error': f'Invalid selfie image format. Allowed: {", ".join(allowed_extensions)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=ext2) as selfie_temp:
-        for chunk in selfie_image.chunks():
-            selfie_temp.write(chunk)
-        selfie_temp_path = selfie_temp.name
+        with tempfile.NamedTemporaryFile(delete=False, suffix=ext1) as nid_temp:
+            for chunk in nid_image.chunks():
+                nid_temp.write(chunk)
+            nid_temp_path = nid_temp.name
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=ext2) as selfie_temp:
+            for chunk in selfie_image.chunks():
+                selfie_temp.write(chunk)
+            selfie_temp_path = selfie_temp.name
+            
+    except Exception as e:
+        return Response({
+            'error': f'Failed to process uploaded images: {str(e)}'
+        }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
+        # Face verification with better error handling
+        print(f"🔍 Starting face verification...")
+        print(f"📷 NID image: {nid_image.name} ({nid_image.size} bytes)")
+        print(f"🤳 Selfie image: {selfie_image.name} ({selfie_image.size} bytes)")
+        
         result = DeepFace.verify(
             img1_path=nid_temp_path,
             img2_path=selfie_temp_path,
@@ -79,37 +132,105 @@ def register_user(request):
         score = calculate_similarity_score(result)
         verified = result.get("verified", False)
         print(f"✅ DeepFace Result: {result}")
+        print(f"📊 Similarity Score: {score}%")
+        
     except Exception as e:
         # Cleanup temp files
-        os.remove(nid_temp_path)
-        os.remove(selfie_temp_path)
-        return Response({'error': f'Face verification failed: {str(e)}'}, status=400)
+        try:
+            os.remove(nid_temp_path)
+        except:
+            pass
+        try:
+            os.remove(selfie_temp_path)
+        except:
+            pass
+        
+        error_msg = str(e)
+        print(f"❌ Face verification failed: {error_msg}")
+        
+        # Provide more specific error messages
+        if "No face" in error_msg.lower():
+            return Response({
+                'error': 'No face detected in one or both images. Please ensure both images clearly show a face.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        elif "multiple faces" in error_msg.lower():
+            return Response({
+                'error': 'Multiple faces detected. Please use images with only one face.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            return Response({
+                'error': f'Face verification failed: {error_msg}'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
     # Cleanup temp files
-    os.remove(nid_temp_path)
-    os.remove(selfie_temp_path)
+    try:
+        os.remove(nid_temp_path)
+    except:
+        pass
+    try:
+        os.remove(selfie_temp_path)
+    except:
+        pass
 
     if not verified:
+        print(f"❌ Face verification failed - faces don't match (Score: {score}%)")
         return Response({
-            'error': 'Face mismatch detected.',
+            'error': 'Face verification failed - the faces do not match.',
             'similarity_score': score,
-            'details': result
-        }, status=403)
+            'verified': False,
+            'details': 'The person in the NID photo does not match the selfie photo.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    print(f"✅ Face verification successful (Score: {score}%)")
+    
+    # Check for existing users before saving
+    username = flat_data.get('username')
+    email = flat_data.get('email') 
+    nid_number = flat_data.get('nid_number')
+    phone_number = flat_data.get('phone_number')
+    
+    if AppUser.objects.filter(username=username).exists():
+        return Response({
+            'error': f'Username "{username}" is already taken'
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    if AppUser.objects.filter(email=email).exists():
+        return Response({
+            'error': f'Email "{email}" is already registered'
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    if AppUser.objects.filter(nid_number=nid_number).exists():
+        return Response({
+            'error': f'NID number "{nid_number}" is already registered'
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    if AppUser.objects.filter(phone_number=phone_number).exists():
+        return Response({
+            'error': f'Phone number "{phone_number}" is already registered'
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    # Hash the password before saving
+    from django.contrib.auth.hashers import make_password
+    flat_data['password'] = make_password(flat_data['password'])
 
     # Continue to save user
     serializer = AppUserSerializer(data={**flat_data, **flat_files})
     if serializer.is_valid():
-        serializer.save()
+        user = serializer.save()
+        print(f"✅ User registered successfully: {user.username}")
         return Response({
-            'message': 'User registered successfully',
+            'message': 'User registered successfully with face verification',
             'similarity_score': score,
-            'face_verified': True
+            'face_verified': True,
+            'user_id': user.id,
+            'username': user.username
         }, status=status.HTTP_201_CREATED)
 
-
-
-    print("=== SERIALIZER ERRORS ===", serializer.errors)
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    print("❌ Serializer validation failed:", serializer.errors)
+    return Response({
+        'error': 'Registration failed - please check your input data',
+        'details': serializer.errors
+    }, status=status.HTTP_400_BAD_REQUEST)
 
 
 @api_view(['POST'])
@@ -324,3 +445,27 @@ def update_emergency_info(request):
 
     user.save()
     return Response({'message': 'Emergency information updated successfully'}, status=200)
+
+
+@api_view(['POST'])
+def test_registration_data(request):
+    """Test endpoint to debug registration data without processing"""
+    print("=== TEST REGISTRATION DEBUG ===")
+    print("Method:", request.method)
+    print("Content-Type:", request.content_type)
+    print("Data keys:", list(request.data.keys()) if hasattr(request, 'data') else 'No data')
+    print("Files keys:", list(request.FILES.keys()) if hasattr(request, 'FILES') else 'No files')
+    
+    response_data = {
+        'method': request.method,
+        'content_type': getattr(request, 'content_type', 'Unknown'),
+        'data_keys': list(request.data.keys()) if hasattr(request, 'data') else [],
+        'files_keys': list(request.FILES.keys()) if hasattr(request, 'FILES') else [],
+        'data_sample': {k: v for k, v in list(request.data.items())[:5]} if hasattr(request, 'data') else {},
+        'files_info': {
+            k: {'name': v.name, 'size': v.size, 'content_type': v.content_type} 
+            for k, v in request.FILES.items()
+        } if hasattr(request, 'FILES') else {}
+    }
+    
+    return Response(response_data, status=status.HTTP_200_OK)
