@@ -43,7 +43,7 @@
       {% endfor %}
     {% endif %}
 
-    <form method="POST" action="{% url 'fire:fire_login' %}">>
+    <form method="POST" action="{% url 'fire:fire_login' %}">
       {% csrf_token %}
       <div class="mb-3">
         <label class="form-label">Station ID</label>

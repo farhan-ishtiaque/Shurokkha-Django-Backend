@@ -60,9 +60,9 @@
 <nav class="navbar navbar-expand-lg navbar-light px-4 py-2">
   <a class="navbar-brand fw-bold text-dark" href="#">Hospital Dashboard</a>
   <div class="ms-auto d-flex gap-2">
-    <a href="{% url 'hospital_register_driver' %}" class="btn btn-outline-primary">➕ Register Ambulance Driver</a>
-    <a href="{% url 'fire_change_password' %}" class="btn btn-outline-dark">Change Password</a>
-    <a href="{% url 'fire_logout' %}" class="btn btn-dark">Logout</a>
+    <a href="{% url 'medical:hospital_register_driver' %}" class="btn btn-outline-primary">➕ Register Ambulance Driver</a>
+    <a href="{% url 'medical:medical_change_password' %}" class="btn btn-outline-dark">Change Password</a>
+    <a href="{% url 'medical:medical_logout' %}" class="btn btn-dark">Logout</a>
   </div>
 </nav>
 
@@ -110,9 +110,9 @@
            href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}"
            target="_blank">📍 View on Map</a>
 
-        <a class="btn btn-sm btn-outline-info my-1" href="{% url 'view_user_info' report.submitted_by.id %}">👤 View User Info</a>
+        <a class="btn btn-sm btn-outline-info my-1" href="{% url 'medical:view_user_info' report.submitted_by.id %}">👤 View User Info</a>
 
-        <form method="POST" action="{% url 'assign_medical_report' report.id %}">
+        <form method="POST" action="{% url 'medical:assign_medical_report' report.id %}">
           {% csrf_token %}
           <button class="btn btn-sm btn-outline-success mt-2">🚑 Assign Nearest Driver</button>
         </form>
