@@ -22,7 +22,7 @@ def hospital_login_view(request):
             if hospital.password == password:
                 request.session['hospital_id'] = hospital.hospital_id
                 request.session['hospital_name'] = hospital.name
-                return redirect('medical_dashboard')
+                return redirect('medical:medical_dashboard')
             else:
                 messages.error(request, "Incorrect password.")
         except Hospital.DoesNotExist:
@@ -36,7 +36,7 @@ def hospital_dashboard(request):
 
     # Redirect to login if not logged in
     if not hospital_id:
-        return redirect('medical_login')
+        return redirect('medical:medical_login')
 
     # Retrieve station with its location
     hospital = Hospital.objects.select_related('location').get(hospital_id=hospital_id)
@@ -82,19 +82,19 @@ def update_status(request):
         try:
             report = MedicalReport.objects.get(id=report_id)
         except MedicalReport.DoesNotExist:
-            return redirect('medical_dashboard')
+            return redirect('medical:medical_dashboard')
 
         report.status = new_status
         report.save()
 
 
-        return redirect('medical_dashboard')
+        return redirect('medical:medical_dashboard')
 
 
 def hospital_change_password(request):
     hospital_id = request.session.get('hospital_id')
     if not hospital_id:
-        return redirect('medical_login')
+        return redirect('medical:medical_login')
 
     hospital = Hospital.objects.get(hospital_id=hospital_id)
 
@@ -111,12 +111,12 @@ def hospital_change_password(request):
             hospital.password = new_password
             hospital.save()
             messages.success(request, "Password updated successfully.")
-            return redirect('medical_dashboard')
+            return redirect('medical:medical_dashboard')
 
     return render(request, 'medical/change_password.html', {'hospital': hospital})
 def hospital_logout_view(request):
     request.session.flush()  # Clears all session data
-    return redirect('medical_login')
+    return redirect('medical:medical_login')
 def get_next_unit_id():
     last_driver = eunitDriver.objects.order_by('-unit_id').first()
     return (last_driver.unit_id + 1) if last_driver else 1
@@ -158,7 +158,7 @@ def register_driver(request):
                 license_validity=validity,
                 dob=dob
             )
-            return redirect('medical_dashboard')  # Redirect properly
+            return redirect('medical:medical_dashboard')  # Redirect properly
 
     # GET method – prefill next unit ID
     next_unit_id = get_next_unit_id()
@@ -170,7 +170,7 @@ def assign_medical_report(request, report_id):
 
     hospital_id = request.session.get('hospital_id')
     if not hospital_id:
-        return redirect('medical_login')
+        return redirect('medical:medical_login')
 
     # Get hospital instance from session
     hospital = get_object_or_404(Hospital, hospital_id=hospital_id)
@@ -180,12 +180,12 @@ def assign_medical_report(request, report_id):
         report = MedicalReport.objects.get(id=report_id)
     except MedicalReport.DoesNotExist:
         messages.error(request, "Report not found.")
-        return redirect('medical_dashboard')
+        return redirect('medical:medical_dashboard')
 
     # Check if already assigned
     if report.assigned_hospital is not None:
         messages.warning(request, "ℹ️ This report is already assigned.")
-        return redirect('medical_dashboard')
+        return redirect('medical:medical_dashboard')
 
     # Calculate distance and find nearest driver
     user_loc = (report.location.latitude, report.location.longitude)
@@ -203,7 +203,7 @@ def assign_medical_report(request, report_id):
 
     if not closest_driver:
         messages.error(request, "❌ No available drivers found for this report.")
-        return redirect('medical_dashboard')
+        return redirect('medical:medical_dashboard')
 
     # Assign hospital and driver
     report.assigned_hospital = hospital
@@ -216,4 +216,4 @@ def assign_medical_report(request, report_id):
     closest_driver.save()
 
     messages.success(request, f"✅ Driver {closest_driver.first_name} assigned successfully.")
-    return redirect('medical_dashboard')
+    return redirect('medical:medical_dashboard')

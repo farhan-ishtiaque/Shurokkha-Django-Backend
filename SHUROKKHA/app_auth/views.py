@@ -209,10 +209,7 @@ def register_user(request):
             'error': f'Phone number "{phone_number}" is already registered'
         }, status=status.HTTP_400_BAD_REQUEST)
     
-    # Hash the password before saving
-    from django.contrib.auth.hashers import make_password
-    flat_data['password'] = make_password(flat_data['password'])
-
+    # Password will be hashed by the serializer's create method
     # Continue to save user
     serializer = AppUserSerializer(data={**flat_data, **flat_files})
     if serializer.is_valid():
@@ -246,11 +243,12 @@ def login_user(request):
     except AppUser.DoesNotExist:
         return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
+    # Check password
     if not check_password(password, user.password):
         return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
-
+    
     #Get or create token
-    token, _ = AppUserToken.objects.get_or_create(user=user)
+    token, created = AppUserToken.objects.get_or_create(user=user)
 
     return Response({
         'message': 'Login successful',
