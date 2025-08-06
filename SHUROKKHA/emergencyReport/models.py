@@ -5,6 +5,7 @@ from firestation.models import FireStation
 from eunit.models import eunitDriver
 from app_auth.models import AppUser 
 from Login.models import User 
+from police.models import PoliceStation 
 # Status choices for fire report
 STATUS_CHOICES = [
     ('accepted', 'Accepted'),
@@ -46,6 +47,8 @@ class FireReport(models.Model):
 
     def _str_(self):
         return f"Fire Report #{self.id}"
+    
+
 class MedicalReport(models.Model):
      description = models.TextField()
      location = models.ForeignKey(Location,null=True,blank=True, on_delete=models.CASCADE)
@@ -69,3 +72,29 @@ class MedicalReport(models.Model):
 
      def _str_(self):
         return f"Medical Report #{self.id}"
+
+
+class PoliceReport(models.Model):
+    description = models.TextField()
+    location = models.ForeignKey(Location, null=True, blank=True, on_delete=models.CASCADE)
+    submitted_by = models.ForeignKey(AppUser, on_delete=models.SET_NULL, null=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
+    timestamp = models.DateTimeField(auto_now_add=True)
+    assigned_station = models.ForeignKey(PoliceStation, null=True, blank=True, on_delete=models.SET_NULL)
+    assigned_operator = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+    assigned_driver = models.ForeignKey(eunitDriver, null=True, blank=True, on_delete=models.SET_NULL)
+    operator_status = models.CharField(
+        max_length=20,
+        choices=[('registered', 'Registered'), ('assigned', 'Assigned')],
+        default='registered'
+    )
+    anonymous = models.BooleanField(default=False)
+    media_file = models.FileField(upload_to='police_reports/', null=True, blank=True)
+    category = models.CharField(
+        max_length=20,
+        choices=CATEGORY_CHOICES,
+        default='moderate'
+    )
+
+    def _str_(self):
+        return f"Police Report #{self.id}"

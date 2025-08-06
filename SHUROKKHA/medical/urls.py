@@ -11,6 +11,10 @@ path('login/', views.hospital_login_view, name='medical_login'),
     path('user-info/<int:user_id>/', views.view_user_info, name='view_user_info'),
     path('register-driver/', views.register_driver, name='hospital_register_driver'),
     path('assign-report/<int:report_id>/', views.assign_medical_report, name='assign_medical_report'),
+     path('user-info/<int:user_id>/', views.view_user_info, name='view_user_info'),
+    path('available-drivers/', views.get_available_drivers, name='available_drivers'),
      path('logout/', views.hospital_logout_view, name='medical_logout'),
-     path('get_driver_locations/', views.get_driver_locations, name='get_driver_locations'),
+      path("api/user-info/<int:user_id>/", views.medical_user_info_api, name="medical_user_info_api"),
+path("api/assign-driver/", views.assign_driver, name="assign_driver_api"),
+
 ]

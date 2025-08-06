@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block content %}
+<div class="container mt-5">
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h3 class="fw-bold text-primary">
+      🚑 Available Drivers - {{ hospital_name }}
+    </h3>
+    <a href="{% url 'medical:medical_dashboard' %}" class="btn btn-outline-secondary">
+      <i class="bi bi-arrow-left"></i> Back to Dashboard
+    </a>
+  </div>
+
+  {% if drivers %}
+    <div class="table-responsive">
+      <table class="table table-hover align-middle table-bordered shadow-sm">
+        <thead class="table-primary">
+          <tr class="text-center">
+            <th scope="col">👤 Name</th>
+            <th scope="col">📞 Phone</th>
+            <th scope="col">🆔 Unit ID</th>
+            <th scope="col">🧾 NID</th>
+            <th scope="col">✅ Availability</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in drivers %}
+            <tr class="text-center">
+              <td>{{ d.first_name }} {{ d.last_name }}</td>
+              <td>{{ d.phone_number }}</td>
+              <td>{{ d.unit_id }}</td>
+              <td>{{ d.nid_number }}</td>
+              <td>
+                <span class="badge {% if d.is_available %}bg-success{% else %}bg-warning text-dark{% endif %}">
+                  {% if d.is_available %}Available{% else %}Busy{% endif %}
+                </span>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="alert alert-warning text-center">
+      <i class="bi bi-exclamation-triangle-fill me-2"></i>
+      No available drivers at the moment.
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
