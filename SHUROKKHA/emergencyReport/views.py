@@ -164,6 +164,7 @@ def create_medical_report(request):
         category = classification.get("category", "moderate")
         advice = classification.get("advice", "")
 
+
         report = MedicalReport.objects.create(
             description=description,
             submitted_by=user,
@@ -178,27 +179,29 @@ def create_medical_report(request):
         radius_km = 5.0
         nearby_hospitals = []
 
-        for hospital in Hospital.objects.select_related('location').all():
-            if hospital.location:
-                hospital_location = (hospital.location.latitude, hospital.location.longitude)
-                dist = geopy_distance(user_location, hospital_location).km
-                if dist <= radius_km:
-                    nearby_hospitals.append(hospital)
-                    print(f"🏥 Nearby Hospital: {hospital.name} at {dist:.2f}km")
-                    db.collection("hospital_inbox").document(hospital.hospital_id).collection("reports").document(str(report.id)).set({
-                        "description": description,
-                        "address": address,
-                        "latitude": latitude,
-                        "longitude": longitude,
-                        "timestamp": firestore.SERVER_TIMESTAMP,
-                        "status": report.status,
-                        "user_id": user.id,
-                        "category": report.category,
-                        "ai_advice": report.ai_advice,
-                        "operator_status": report.operator_status,
-                        "report_id": report.id,
-                        "hospital_id": hospital.hospital_id
-                    })
+        # Only send moderate cases to hospitals, serious go to operator (no hospital assignment)
+        if category == "moderate":
+            for hospital in Hospital.objects.select_related('location').all():
+                if hospital.location:
+                    hospital_location = (hospital.location.latitude, hospital.location.longitude)
+                    dist = geopy_distance(user_location, hospital_location).km
+                    if dist <= radius_km:
+                        nearby_hospitals.append(hospital)
+                        print(f"🏥 Nearby Hospital: {hospital.name} at {dist:.2f}km")
+                        db.collection("hospital_inbox").document(hospital.hospital_id).collection("reports").document(str(report.id)).set({
+                            "description": description,
+                            "address": address,
+                            "latitude": latitude,
+                            "longitude": longitude,
+                            "timestamp": firestore.SERVER_TIMESTAMP,
+                            "status": report.status,
+                            "user_id": user.id,
+                            "category": report.category,
+                            "ai_advice": report.ai_advice,
+                            "operator_status": report.operator_status,
+                            "report_id": report.id,
+                            "hospital_id": hospital.hospital_id
+                        })
 
         firebase_data = {
             "description": description,
@@ -212,11 +215,12 @@ def create_medical_report(request):
             "ai_advice": report.ai_advice,
             "operator_status": report.operator_status,
             "report_id": report.id,
-            "nearby_hospital_ids": [h.hospital_id for h in nearby_hospitals]
+            "nearby_hospital_ids": [h.hospital_id for h in nearby_hospitals] if category == "moderate" else [],
+            "hospital_id": None if category == "serious" else None  # explicit for operator dashboard
         }
         db.collection("medical_reports").document(str(report.id)).set(firebase_data)
 
-        print(f"✅ Medical report {report.id} created and sent to {len(nearby_hospitals)} hospitals")
+        print(f"✅ Medical report {report.id} created and sent to {len(nearby_hospitals)} hospitals (category: {category})")
 
         return JsonResponse({
             'message': 'Medical report submitted successfully',

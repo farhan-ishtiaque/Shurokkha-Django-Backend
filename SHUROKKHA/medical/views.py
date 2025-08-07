@@ -14,6 +14,7 @@ from django.http import HttpResponse
 from firebase_admin import firestore
 from SHUROKKHA.firebase_config import db
 from django.http import JsonResponse
+import json
 
 
 def hospital_login_view(request):
@@ -169,6 +170,14 @@ def get_next_unit_id():
     return (last_driver.unit_id + 1) if last_driver else 1
 
 def register_driver(request):
+    hospital_id = request.session.get('hospital_id')
+    print("📌 Hospital ID in session:", hospital_id)
+
+    if not hospital_id:
+     messages.error(request, "Session expired. Please log in again.")
+     return redirect('medical:medical_login')
+    hospital = Hospital.objects.get(hospital_id=hospital_id)
+    
     if request.method == 'POST':
         first_name = request.POST.get('first_name')
         last_name = request.POST.get('last_name')
@@ -183,12 +192,18 @@ def register_driver(request):
         # Validation checks
         if eunitDriver.objects.filter(username=username).exists():
             messages.error(request, "🚫 Username already exists.")
+            print("❌ Username already exists")
         elif eunitDriver.objects.filter(nid_number=nid).exists():
             messages.error(request, "🚫 NID already exists.")
+            print("❌ NID already exists")
         elif eunitDriver.objects.filter(phone_number=phone).exists():
             messages.error(request, "🚫 Phone number already exists.")
+            print("❌ Phone number already exists")
+
         else:
             unit_id = get_next_unit_id()
+            print("✅ Validation passed. Creating driver...")
+
 
             # Create in MySQL
             driver = eunitDriver.objects.create(
@@ -199,11 +214,14 @@ def register_driver(request):
                 password='eunit123',
                 address=address,
                 nid_number=nid,
+                is_available=True,
                 phone_number=phone,
                 license_number=license_no,
                 license_validity=validity,
-                dob=dob
+                dob=dob,
+                hospital=hospital,
             )
+            print(f"✅ Driver created: {driver.id}")
 
             # Create in Firebase
             try:
@@ -221,6 +239,8 @@ def register_driver(request):
                     'is_available': driver.is_available,
                     'location': firestore.GeoPoint(driver.latitude or 0.0, driver.longitude or 0.0),
                     'created_at': firestore.SERVER_TIMESTAMP,
+                    'hospital_id': driver.hospital.hospital_id if driver.hospital else None,  # ✅ add hospital
+                    'hospital_name': driver.hospital.name if driver.hospital else None,  
                 })
                 print(f"✅ Driver added to Firestore (ID: {driver.id})")
             except Exception as e:
@@ -264,30 +284,58 @@ def medical_user_info_api(request, user_id):
         return JsonResponse({'success': True, 'user': user_data})
     except AppUser.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'User not found'}, status=404)
-    
-from geopy.distance import distance as geopy_distance
+from django.http import JsonResponse
+from geopy.distance import geodesic
 from eunit.models import eunitDriver
-from .models import Hospital
 from emergencyReport.models import MedicalReport
+from .models import Hospital
+from firebase_admin import firestore
+from geopy.distance import geodesic
 from django.http import JsonResponse
-from django.contrib.auth.decorators import login_required
-
-def get_available_drivers(request):
-    hospital_id = request.session.get('hospital_id')
-    drivers = eunitDriver.objects.filter(hospital__hospital_id=hospital_id, is_available=True)
-    driver_list = [{
-        'id': d.id,
-        'first_name': d.first_name,
-        'last_name': d.last_name,
-        'phone_number': d.phone_number,
-        'unit_id': d.unit_id,
-    } for d in drivers]
-
-    return JsonResponse({'success': True, 'drivers': driver_list})
-import json
-from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
+from emergencyReport.models import MedicalReport
+from .models import Hospital
 from eunit.models import eunitDriver
+from SHUROKKHA.firebase_config import db  # Your initialized Firestore DB
+
+def get_sorted_drivers_by_distance(request, report_id):
+    hospital_id = request.session.get('hospital_id')
+    if not hospital_id:
+        return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=401)
+
+    # Get the report location (user's location)
+    try:
+        report = MedicalReport.objects.get(id=report_id)
+        user_location = (report.location.latitude, report.location.longitude)
+    except MedicalReport.DoesNotExist:
+        return JsonResponse({'success': False, 'error': 'Report not found'}, status=404)
+
+    try:
+        # Get all available drivers for this hospital from Firestore
+        driver_docs = db.collection("medical_drivers").where("hospital_id", "==", hospital_id).where("is_available", "==", True).stream()
+
+        driver_list = []
+        for doc in driver_docs:
+            data = doc.to_dict()
+            driver_lat = data.get("location", {}).latitude if "location" in data else None
+            driver_lng = data.get("location", {}).longitude if "location" in data else None
+
+            if driver_lat is not None and driver_lng is not None:
+                distance_km = geodesic(user_location, (driver_lat, driver_lng)).km
+                driver_list.append({
+                    "id": doc.id,
+                    "first_name": data.get("first_name"),
+                    "last_name": data.get("last_name"),
+                    "phone_number": data.get("phone_number"),
+                    "unit_id": data.get("unit_id"),
+                    "distance": round(distance_km, 2)
+                })
+
+        sorted_list = sorted(driver_list, key=lambda d: d["distance"])
+        return JsonResponse({"success": True, "drivers": sorted_list})
+
+    except Exception as e:
+        print(f"❌ Firebase driver fetch failed: {e}")
+        return JsonResponse({"success": False, "error": "Failed to fetch driver data from Firebase"})
 
 @csrf_exempt
 def assign_driver(request):
@@ -300,14 +348,25 @@ def assign_driver(request):
             report = MedicalReport.objects.get(id=report_id)
             driver = eunitDriver.objects.get(id=driver_id)
 
+            # Assign driver and update status
             report.assigned_driver = driver
             report.status = "accepted"
             report.save()
 
-            driver.is_available = False  # mark driver as busy
+            # Mark driver as unavailable in MySQL
+            driver.is_available = False
             driver.save()
 
-            return JsonResponse({"success": True, "driver_name": f"{driver.first_name} {driver.last_name}"})
+            # 🔄 Update Firebase driver availability
+            db.collection('medical_drivers').document(str(driver.id)).update({
+                'is_available': False
+            })
+
+            return JsonResponse({
+                "success": True,
+                "driver_name": f"{driver.first_name} {driver.last_name}",
+                "unit_id": driver.unit_id
+            })
         except Exception as e:
             return JsonResponse({"success": False, "error": str(e)})
 
@@ -320,63 +379,3 @@ from app_auth.models import AppUser
 def view_user_info(request, user_id):
     user = get_object_or_404(AppUser, id=user_id)
     return render(request, 'medical/user_info.html', {'user': user})
-
-def assign_medical_report(request, report_id):
-
-    hospital_id = request.session.get('hospital_id')
-    if not hospital_id:
-        return redirect('medical:medical_login')
-
-    # Get hospital instance from session
-    hospital = get_object_or_404(Hospital, hospital_id=hospital_id)
-
-    # Check if report exists
-    try:
-        report = MedicalReport.objects.get(id=report_id)
-    except MedicalReport.DoesNotExist:
-        messages.error(request, "Report not found.")
-        return redirect('medical:medical_dashboard')
-
-    # Check if already assigned
-    if report.assigned_hospital is not None:
-        messages.warning(request, "ℹ️ This report is already assigned.")
-        return redirect('medical:medical_dashboard')
-
-    # Calculate distance and find nearest driver
-    user_loc = (report.location.latitude, report.location.longitude)
-
-    closest_driver = None
-    min_distance = float('inf')
-
-    for driver in eunitDriver.objects.filter(hospital=hospital, is_available=True):
-        if driver.latitude is not None and driver.longitude is not None:
-            driver_loc = (driver.latitude, driver.longitude)
-            dist = geopy_distance(user_loc, driver_loc).km
-            if dist < min_distance:
-                min_distance = dist
-                closest_driver = driver
-
-    if not closest_driver:
-        messages.error(request, "❌ No available drivers found for this report.")
-        return redirect('medical:medical_dashboard')
-
-    # Assign hospital and driver
-    report.assigned_hospital = hospital
-    report.assigned_driver = closest_driver
-    report.status = 'accepted'
-    report.save()
-
-    # Update Firestore document
-    db.collection("medical_reports").document(str(report.id)).update({
-    "assigned_hospital": hospital.hospital_id,
-    "assigned_driver": f"{closest_driver.first_name} {closest_driver.last_name}",
-    "status": report.status,
-    "assignment_timestamp": firestore.SERVER_TIMESTAMP,
-})
-
-    # Mark driver as unavailable
-    closest_driver.is_available = False
-    closest_driver.save()
-
-    messages.success(request, f"✅ Driver {closest_driver.first_name} assigned successfully.")
-    return redirect('medical:medical_dashboard')
