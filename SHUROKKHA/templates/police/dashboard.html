@@ -40,6 +40,7 @@
 <nav class="navbar navbar-expand-lg navbar-dark px-4">
   <a class="navbar-brand fw-bold text-white" href="#">🚓 Police Dashboard</a>
   <div class="ms-auto">
+    <button class="btn btn-success me-2" data-bs-toggle="modal" data-bs-target="#registerOfficerModal">➕ Register Officer</button>
     <a href="{% url 'police:police_change_password' %}" class="btn btn-outline-light me-2">Change Password</a>
     <a href="{% url 'police:police_login' %}" class="btn btn-danger">Logout</a>
   </div>
@@ -53,9 +54,58 @@
   </div>
   <div class="right-panel" id="map"></div>
 </div>
-<a href="{% url 'police:manage_officers' %}" class="btn btn-outline-primary mb-3">
-  <i class="bi bi-people-fill"></i> Manage Officers
-</a>
+
+<!-- Register Officer Modal -->
+<div class="modal fade" id="registerOfficerModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-success text-white">
+        <h5 class="modal-title">Register New Officer</h5>
+        <button type="submit" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="registerOfficerForm">
+        <div class="modal-body">
+          <div class="mb-2"><input type="text" name="unit_id" class="form-control" placeholder="Unit ID" required></div>
+          <div class="row mb-2">
+            <div class="col"><input type="text" name="first_name" class="form-control" placeholder="First Name" required></div>
+            <div class="col"><input type="text" name="last_name" class="form-control" placeholder="Last Name" required></div>
+          </div>
+          <div class="mb-2"><input type="text" name="username" class="form-control" placeholder="Username" required></div>
+          <div class="mb-2"><input type="password" name="password" class="form-control" placeholder="Password" required></div>
+          <div class="mb-2"><input type="text" name="phone_number" class="form-control" placeholder="Phone Number" required></div>
+          <div class="mb-2"><input type="text" name="nid_number" class="form-control" placeholder="NID Number" required></div>
+          <div class="mb-2"><input type="date" name="dob" class="form-control" placeholder="Date of Birth" required></div>
+          <div class="mb-2"><input type="text" name="license_number" class="form-control" placeholder="License Number" required></div>
+          <div class="mb-2"><input type="date" name="license_validity" class="form-control" placeholder="License Validity" required></div>
+          <div class="mb-2"><input type="text" name="address" class="form-control" placeholder="Address" required></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success">Register</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Assign Officer Modal -->
+<div class="modal fade" id="assignOfficerModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-warning">
+        <h5 class="modal-title">Assign Officer</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="assignOfficerContent">
+        <div class="text-center"><div class="spinner-border"></div></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-warning" id="confirmAssignOfficerBtn" onclick="confirmAssignOfficer()" disabled>Assign</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- User Info Modal -->
 <div class="modal fade" id="userInfoModal" tabindex="-1">
@@ -96,8 +146,8 @@
   const db = firebase.firestore();
 
   const stationId = "{{ station.station_id }}";
-  const stationLat = {{ station.location.latitude }};
-  const stationLng = {{ station.location.longitude }};
+  const stationLat = {{ station.latitude }};
+  const stationLng = {{ station.longitude }};
 
   const map = L.map('map').setView([stationLat, stationLng], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
@@ -122,16 +172,18 @@
 
         const card = document.createElement("div");
         card.className = "report-card";
+        card.setAttribute("data-report-id", id);
         card.innerHTML = `
           <h6>${r.description}</h6>
           <p><strong>Address:</strong> ${r.address}</p>
           <p><strong>Status:</strong> <span class="status-badge status-${status}">${status}</span></p>
+          ${r.assigned_officer_name ? `<span class='badge bg-success mb-2'>Assigned to: ${r.assigned_officer_name}</span>` : `<button class='btn btn-sm btn-outline-warning mb-2' onclick='showAssignOfficerModal("${id}")'>Assign Officer</button>`}
           <button class="btn btn-sm btn-outline-info me-2" onclick="showUserInfo('${r.user_id}')">👤 View User</button>
           <select class="form-select mt-2" onchange="updateStatus('${id}', this.value)">
-            <option value="">Change Status</option>
-            <option value="accepted" ${status==='accepted'?'selected':''}>Accepted</option>
-            <option value="completed" ${status==='completed'?'selected':''}>Completed</option>
-            <option value="fraud" ${status==='fraud'?'selected':''}>Fraud</option>
+            <option selected disabled>Change Status</option>
+            <option value="accepted">Accepted</option>
+            <option value="completed">Completed</option>
+            <option value="fraud">Fraud</option>
           </select>
         `;
         reportList.appendChild(card);
@@ -141,6 +193,85 @@
         markers.push(marker);
       });
     });
+  // Officer Registration
+  document.getElementById('registerOfficerForm').onsubmit = async function(e) {
+    e.preventDefault();
+    try {
+      const form = e.target;
+      const formData = new FormData(form);
+      const res = await fetch('{% url "police:register_officer" %}', {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert('✅ Officer registered successfully!');
+        form.reset();
+        bootstrap.Modal.getInstance(document.getElementById('registerOfficerModal')).hide();
+      } else {
+        alert('❌ Failed: ' + data.error);
+      }
+    } catch (error) {
+      console.error('Registration error:', error);
+      alert('❌ Failed to register officer. Please try again.');
+    }
+  };
+
+  // Assign Officer Modal
+  window.showAssignOfficerModal = async function(reportId) {
+    const modal = new bootstrap.Modal(document.getElementById('assignOfficerModal'));
+    const content = document.getElementById('assignOfficerContent');
+    const confirmBtn = document.getElementById('confirmAssignOfficerBtn');
+    content.innerHTML = `<div class='text-center'><div class='spinner-border'></div></div>`;
+    confirmBtn.disabled = true;
+    content.setAttribute('data-report-id', reportId);
+    // Fetch available officers
+    const res = await fetch('/police/get-available-officers/');
+    const data = await res.json();
+    if (data.success && data.officers.length > 0) {
+      let listHtml = '<ul class="list-group">';
+      data.officers.forEach(officer => {
+        listHtml += `
+          <li class="list-group-item">
+            <input class="form-check-input me-2" type="radio" name="selectedOfficer" value="${officer.id}" data-name="${officer.first_name} ${officer.last_name}" onclick="enableAssignOfficerBtn()" />
+            ${officer.first_name} ${officer.last_name} - ${officer.phone_number}
+            <span class="badge bg-secondary float-end">${officer.unit_id}</span>
+          </li>
+        `;
+      });
+      listHtml += '</ul>';
+      content.innerHTML = listHtml;
+    } else {
+      content.innerHTML = `<div class='alert alert-warning'>No available officers</div>`;
+    }
+    modal.show();
+  };
+
+  window.enableAssignOfficerBtn = function() {
+    document.getElementById('confirmAssignOfficerBtn').disabled = false;
+  };
+
+  window.confirmAssignOfficer = async function() {
+    const content = document.getElementById('assignOfficerContent');
+    const reportId = content.getAttribute('data-report-id');
+    const selectedRadio = document.querySelector('input[name="selectedOfficer"]:checked');
+    const officerId = selectedRadio?.value;
+    if (!officerId) return;
+    const formData = new FormData();
+    formData.append('report_id', reportId);
+    formData.append('officer_id', officerId);
+    const res = await fetch('/police/assign-officer/', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert('Officer assigned!');
+      bootstrap.Modal.getInstance(document.getElementById('assignOfficerModal')).hide();
+    } else {
+      alert('Failed: ' + data.error);
+    }
+  };
 
   async function showUserInfo(userId) {
     const modal = new bootstrap.Modal(document.getElementById('userInfoModal'));

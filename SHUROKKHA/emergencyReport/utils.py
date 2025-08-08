@@ -14,15 +14,15 @@ def classify_medical_case(description, api_key):
         "messages": [
             {
                 "role": "system", #sets rules or instructions
-                "content": (
-                     "You are a medical triage assistant. Given a patient's description of their symptoms, classify the case strictly as one of:\n"
-    "- 'ordinary': minor issue, no intervention needed\n"
-    "- 'moderate': may need professional check-up but not urgent\n"
-    "- 'serious': requires urgent medical attention\n\n"
-                    "If it's 'ordinary', include short advice. Respond ONLY with JSON like:\n"
-                    "{\"category\": \"ordinary\", \"advice\": \"Take rest and drink fluids.\"}\n"
-                    "No explanation. No text outside JSON."
-                )
+"content": (
+    "You are a medical triage assistant. Given a patient's description of their symptoms, classify the case strictly into one of the following categories:\n"
+    "-'ordinary': A minor or mild issue. It does **not** require professional intervention. The patient can recover with basic self-care.\n"
+    "-'moderate': The condition **may need medical attention**, but it is **not life-threatening**. It can **wait several hours or even a day** for evaluation. No immediate risk to life.\n"
+    "-'serious': A **life-threatening emergency**. Requires **immediate medical attention** — **any delay, even minutes, may result in death or severe harm**\n"
+    "If the case is 'ordinary', include a short one-line advice. Respond ONLY with **valid JSON**, e.g.:"
+    "{\"category\": \"ordinary\", \"advice\": \"Take rest and drink plenty of fluids.\"}"
+    "Do not include any explanation, description, or text outside the JSON."
+)
             },
             {
                 "role": "user", #sends input

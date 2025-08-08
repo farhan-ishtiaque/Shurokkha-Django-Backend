@@ -267,6 +267,7 @@ function confirmAssignDriver() {
         assigned_driver_name: data.driver_name,
         assigned_driver_unit_id: driverUnitId,
         status: "accepted",
+        assigned_hospital_id: hospitalId, // <-- Set hospital assignment
         updated_at: firebase.firestore.FieldValue.serverTimestamp()
       });
 
@@ -275,6 +276,7 @@ function confirmAssignDriver() {
         assigned_driver_name: data.driver_name,
         assigned_driver_unit_id: driverUnitId,
         status: "accepted",
+        assigned_hospital_id: hospitalId, // <-- Set hospital assignment
         updated_at: firebase.firestore.FieldValue.serverTimestamp()
       });
 
@@ -305,17 +307,15 @@ function confirmAssignDriver() {
 }
 
 // Firestore Listener
-db.collection("medical_reports").onSnapshot(snapshot => {
-  console.log("📡 Firestore snapshot received");
+const inboxRef = db.collection("hospital_inbox").doc(hospitalId).collection("reports");
+inboxRef.onSnapshot(snapshot => {
+  console.log("📡 Hospital-specific inbox snapshot received");
   reportList.innerHTML = "";
   markers.forEach(m => map.removeLayer(m));
   markers = [];
 
   snapshot.forEach(doc => {
     const r = doc.data();
-    const isAssigned = r.assigned_hospital_id === hospitalId;
-    const isNearby = !r.assigned_hospital_id && Array.isArray(r.nearby_hospital_ids) && r.nearby_hospital_ids.includes(hospitalId);
-    if (!(isAssigned || isNearby)) return;
     if (!["pending", "accepted"].includes(r.status)) return;
 
     const timestamp = r.timestamp?.toDate?.() || new Date();
@@ -351,6 +351,7 @@ db.collection("medical_reports").onSnapshot(snapshot => {
     `;
     reportList.appendChild(card);
 
+    // Add marker and popup for every visible case
     if (r.latitude && r.longitude) {
       const marker = L.marker([r.latitude, r.longitude])
         .addTo(map)

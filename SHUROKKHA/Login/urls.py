@@ -27,6 +27,10 @@ urlpatterns = [
     path('operator_dashboard/', views.operator_dashboard, name='operator_dashboard'),
     path('operator/mark-assigned/', views.mark_report_assigned, name='mark_report_assigned'),
     path('operator/mark-assigned2/', views.mark_report_assigned2, name='mark_report_assigned2'),
+    path('operator/mark-station-assigned/', views.mark_station_assigned, name='mark_station_assigned'),
+    path('operator/assign-nearest-medical-driver/', views.assign_nearest_medical_driver, name='assign_nearest_medical_driver'),
+    path('operator/get-available-drivers/', views.get_available_drivers, name='get_available_drivers'),
+    path('operator/assign-driver/', views.assign_driver_to_report, name='assign_driver_to_report'),
     path('operators/', views.operator_list, name='operator_list'),
     path('operators/add/', views.add_operator, name='add_operator'),
     path('operators/edit/<int:user_id>/', views.edit_operator, name='edit_operator'),
@@ -38,9 +42,8 @@ urlpatterns = [
     path('logout/', LogoutView.as_view(next_page='login'), name='logout'),
     path('verify-fire-report/', views.verify_fire_report, name='verify_fire_report'),
     path('operator/assign-medical/<int:report_id>/', views.assign_medical_report, name='assign_medical_report'),
-path('operator/assign-fire/<int:report_id>/', views.assign_fire_report, name='assign_fire_report'),
-
-
+    path('operator/assign-fire/<int:report_id>/', views.assign_fire_report, name='assign_fire_report'),
+    path('api/user-info/<int:user_id>/', views.operator_user_info_api, name='operator_user_info_api'),
 
   
 ]

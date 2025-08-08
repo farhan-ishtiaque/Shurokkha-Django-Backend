@@ -14,10 +14,13 @@ POSTAL_CHOICES = [
 
 class PoliceStationForm(forms.ModelForm):
     postal_code = forms.ChoiceField(choices=POSTAL_CHOICES)
+    latitude = forms.FloatField(required=False, widget=forms.HiddenInput())
+    longitude = forms.FloatField(required=False, widget=forms.HiddenInput())
+    address = forms.CharField(required=False, widget=forms.HiddenInput())
 
     class Meta:
         model = PoliceStation
-        fields = ['station_id', 'name', 'postal_code']
+        fields = ['station_id', 'name', 'postal_code', 'latitude', 'longitude', 'address']
         labels = {'name': 'Station Name'}
 
     def clean_station_id(self):

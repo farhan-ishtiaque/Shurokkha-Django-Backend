@@ -85,6 +85,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
 from app_auth.models import AppUser
 @csrf_exempt
+@csrf_exempt
 def update_status(request):
     if request.method == 'POST':
         report_id = request.POST.get('report_id')
@@ -99,9 +100,12 @@ def update_status(request):
         if not hospital_id:
             return JsonResponse({'success': False, 'error': 'Not authenticated'})
 
-        hospital = Hospital.objects.get(hospital_id=hospital_id)
+        try:
+            hospital = Hospital.objects.get(hospital_id=hospital_id)
+        except Hospital.DoesNotExist:
+            return JsonResponse({'success': False, 'error': 'Hospital not found'})
 
-        # ✅ First hospital to accept the report
+        # ✅ Assign hospital if report is accepted and no hospital is assigned
         if new_status == 'accepted' and report.assigned_hospital is None:
             report.assigned_hospital = hospital
 
@@ -109,35 +113,106 @@ def update_status(request):
         report.save()
 
         try:
-            # ✅ Update `medical_reports`
-            db.collection('medical_reports').document(str(report.id)).update({
+            # 🔄 Update `medical_reports` in Firestore
+            update_data = {
                 'status': new_status,
-                'assigned_hospital_id': hospital.hospital_id if new_status == 'accepted' else firestore.DELETE_FIELD,
-                'updated_at': firestore.SERVER_TIMESTAMP
-            })
+                'updated_at': firestore.SERVER_TIMESTAMP,
+            }
 
-            # ✅ Update `hospital_inbox/{hospital_id}/reports/{report_id}`
-            db.collection('hospital_inbox').document(hospital_id).collection('reports').document(str(report.id)).update({
-                'status': new_status,
-                'updated_at': firestore.SERVER_TIMESTAMP
-            })
+            # 🔁 Only set assigned_hospital_id if accepted
+            if new_status == 'accepted':
+                update_data['assigned_hospital_id'] = hospital.hospital_id
 
-            # ✅ Remove from other hospital inboxes if accepted
+            db.collection('medical_reports').document(str(report.id)).update(update_data)
+
+            # 🔄 Update `hospital_inbox` for current hospital
+            db.collection('hospital_inbox').document(hospital.hospital_id).collection('reports').document(str(report.id)).update(update_data)
+
+            # ✅ Remove report from all other hospital inboxes if accepted
             if new_status == 'accepted':
                 inbox_docs = db.collection('hospital_inbox').list_documents()
                 for doc in inbox_docs:
                     hid = doc.id
-                    if hid != hospital_id:
-                        doc_ref = db.collection('hospital_inbox').document(hid).collection('reports').document(str(report.id))
-                        doc_ref.delete()
+                    if hid != hospital.hospital_id:
+                        db.collection('hospital_inbox').document(hid).collection('reports').document(str(report.id)).delete()
 
         except Exception as e:
             print(f"❌ Firestore update error: {e}")
+            return JsonResponse({'success': False, 'error': f'Firestore update failed: {str(e)}'})
 
         return JsonResponse({'success': True, 'message': f'Medical report {report.id} updated to {new_status}'})
 
     return JsonResponse({'success': False, 'error': 'Invalid request method'})
 
+
+@csrf_exempt
+def assign_driver(request):
+    if request.method == "POST":
+        try:
+            data = json.loads(request.body)
+            report_id = data.get("report_id")
+            driver_id = data.get("driver_id")
+
+            report = MedicalReport.objects.get(id=report_id)
+            driver = eunitDriver.objects.get(id=driver_id)
+
+            # ✅ Set assigned_hospital if not already set
+            if not report.assigned_hospital:
+                hospital_id = request.session.get("hospital_id")
+                hospital = Hospital.objects.get(hospital_id=hospital_id)
+                report.assigned_hospital = hospital
+
+            # ✅ Assign driver and mark report accepted
+            report.assigned_driver = driver
+            report.status = "accepted"
+            report.save()
+
+            # ✅ Mark driver unavailable in MySQL
+            driver.is_available = False
+            driver.save()
+
+            # 🔄 Update Firebase driver availability
+            db.collection('medical_drivers').document(str(driver.id)).update({
+                'is_available': False
+            })
+
+            # 🔄 Update Firebase medical_reports
+            db.collection('medical_reports').document(str(report.id)).update({
+                'assigned_driver_id': driver.id,
+                'assigned_driver_name': f"{driver.first_name} {driver.last_name}",
+                'assigned_driver_unit_id': driver.unit_id,
+                'status': 'accepted',
+                'assigned_hospital_id': report.assigned_hospital.hospital_id,
+                'updated_at': firestore.SERVER_TIMESTAMP,
+            })
+
+            # 🔄 Update hospital_inbox
+            db.collection('hospital_inbox').document(report.assigned_hospital.hospital_id).collection('reports').document(str(report.id)).update({
+                'assigned_driver_id': driver.id,
+                'assigned_driver_name': f"{driver.first_name} {driver.last_name}",
+                'assigned_driver_unit_id': driver.unit_id,
+                'status': 'accepted',
+                'assigned_hospital_id': report.assigned_hospital.hospital_id,
+                'updated_at': firestore.SERVER_TIMESTAMP,
+            })
+
+            # ✅ Remove from other hospital inboxes
+            inbox_docs = db.collection('hospital_inbox').list_documents()
+            for doc in inbox_docs:
+                hid = doc.id
+                if hid != report.assigned_hospital.hospital_id:
+                    db.collection('hospital_inbox').document(hid).collection('reports').document(str(report.id)).delete()
+
+            return JsonResponse({
+                "success": True,
+                "driver_name": f"{driver.first_name} {driver.last_name}",
+                "unit_id": driver.unit_id
+            })
+
+        except Exception as e:
+            return JsonResponse({"success": False, "error": str(e)})
+
+    return JsonResponse({"success": False, "error": "Invalid request method"})
 
 def hospital_change_password(request):
     hospital_id = request.session.get('hospital_id')
@@ -336,46 +411,3 @@ def get_sorted_drivers_by_distance(request, report_id):
     except Exception as e:
         print(f"❌ Firebase driver fetch failed: {e}")
         return JsonResponse({"success": False, "error": "Failed to fetch driver data from Firebase"})
-
-@csrf_exempt
-def assign_driver(request):
-    if request.method == "POST":
-        try:
-            data = json.loads(request.body)
-            report_id = data.get("report_id")
-            driver_id = data.get("driver_id")
-
-            report = MedicalReport.objects.get(id=report_id)
-            driver = eunitDriver.objects.get(id=driver_id)
-
-            # Assign driver and update status
-            report.assigned_driver = driver
-            report.status = "accepted"
-            report.save()
-
-            # Mark driver as unavailable in MySQL
-            driver.is_available = False
-            driver.save()
-
-            # 🔄 Update Firebase driver availability
-            db.collection('medical_drivers').document(str(driver.id)).update({
-                'is_available': False
-            })
-
-            return JsonResponse({
-                "success": True,
-                "driver_name": f"{driver.first_name} {driver.last_name}",
-                "unit_id": driver.unit_id
-            })
-        except Exception as e:
-            return JsonResponse({"success": False, "error": str(e)})
-
-    return JsonResponse({"success": False, "error": "Invalid request method"})
-
-
-from django.shortcuts import render, get_object_or_404
-from app_auth.models import AppUser
-
-def view_user_info(request, user_id):
-    user = get_object_or_404(AppUser, id=user_id)
-    return render(request, 'medical/user_info.html', {'user': user})

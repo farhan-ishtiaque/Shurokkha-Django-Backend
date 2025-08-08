@@ -1,3 +1,186 @@
+from django.views.decorators.http import require_http_methods
+from django.views.decorators.csrf import csrf_exempt
+from .models import PoliceStation
+from .models import PoliceOfficer  # Ensure this model exists
+from emergencyReport.models import PoliceReport
+from django.forms.models import model_to_dict
+from eunit.models import eunitDriver
+@csrf_exempt
+@require_http_methods(["POST"])
+def register_officer(request):
+    """API endpoint to register a new police officer for this station"""
+    station_id = request.session.get('station_id')
+    if not station_id:
+        return JsonResponse({'success': False, 'error': 'Unauthorized. Please log in again.'}, status=401)
+    try:
+        station = PoliceStation.objects.get(station_id=station_id)
+        data = request.POST
+
+        # Validate required fields
+        required_fields = ['unit_id', 'first_name', 'last_name', 'username', 'password', 
+                         'phone_number', 'nid_number', 'dob', 'license_number', 
+                         'license_validity', 'address']
+        for field in required_fields:
+            if not data.get(field):
+                return JsonResponse({
+                    'success': False, 
+                    'error': f'Missing required field: {field}'
+                }, status=400)
+
+        # Create the officer in a transaction
+        try:
+            from django.db import transaction
+            with transaction.atomic():
+                # Create police officer
+                officer = PoliceOfficer.objects.create(
+                    station=station,
+                    unit_id=data.get('unit_id'),
+                    first_name=data.get('first_name'),
+                    last_name=data.get('last_name'),
+                    username=data.get('username'),
+                    password=data.get('password'),
+                    phone_number=data.get('phone_number'),
+                    nid_number=data.get('nid_number'),
+                    dob=data.get('dob'),
+                    license_number=data.get('license_number'),
+                    license_validity=data.get('license_validity'),
+                    address=data.get('address'),
+                    is_available=True
+                )
+
+                # Create eunit driver
+                eunit_driver = eunitDriver.objects.create(
+                    first_name=officer.first_name,
+                    last_name=officer.last_name,
+                    username=officer.username,
+                    password=officer.password,
+                    unit_id=officer.unit_id,
+                    address=officer.address,
+                    latitude=station.latitude,
+                    longitude=station.longitude,
+                    is_available=True,
+                    nid_number=officer.nid_number,
+                    phone_number=officer.phone_number,
+                    license_number=officer.license_number,
+                    license_validity=officer.license_validity,
+                    dob=officer.dob,
+                    police=station
+                )
+
+                print(f"✅ Created officer {officer.first_name} {officer.last_name} with ID {officer.id}")
+                print(f"✅ Created eunit driver with ID {eunit_driver.id}")
+
+                return JsonResponse({
+                    'success': True, 
+                    'officer': model_to_dict(officer),
+                    'message': 'Officer registered successfully!'
+                })
+
+        except Exception as e:
+            print(f"❌ Error in transaction: {str(e)}")
+            return JsonResponse({
+                'success': False,
+                'error': f'Database error: {str(e)}'
+            }, status=500)
+            
+    except PoliceStation.DoesNotExist:
+        return JsonResponse({
+            'success': False,
+            'error': 'Police station not found'
+        }, status=404)
+    except Exception as e:
+        print(f"❌ Unexpected error: {str(e)}")
+        return JsonResponse({
+            'success': False,
+            'error': f'Server error: {str(e)}'
+        }, status=500)
+     
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_available_officers(request):
+    station_id = request.session.get('station_id')
+    if not station_id:
+        return JsonResponse({'success': False, 'error': 'Unauthorized. Please log in again.'}, status=401)
+
+    try:
+        station = PoliceStation.objects.get(station_id=station_id)
+        officers = PoliceOfficer.objects.filter(station=station, is_available=True)
+
+        data = []
+        for o in officers:
+            data.append({
+                'id': o.id,
+                'unit_id': o.unit_id,
+                'first_name': o.first_name,
+                'last_name': o.last_name,
+                'username': o.username,
+                'phone_number': o.phone_number,
+                'nid_number': o.nid_number,
+                'dob': str(o.dob),
+                'license_number': o.license_number,
+                'license_validity': str(o.license_validity) if o.license_validity else '',
+                'address': o.address,
+                'is_available': o.is_available,
+            })
+
+        return JsonResponse({'success': True, 'officers': data})
+    except Exception as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
+from django.http import JsonResponse
+from emergencyReport.models import PoliceReport
+from police.models import PoliceOfficer, PoliceStation
+from firebase_admin import firestore
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def assign_officer(request):
+    station_id = request.session.get('station_id')
+    if not station_id:
+        return JsonResponse({'success': False, 'error': 'Unauthorized. Please log in again.'}, status=401)
+
+    try:
+        report_id = request.POST.get('report_id')
+        officer_id = request.POST.get('officer_id')
+
+        if not report_id or not officer_id:
+            return JsonResponse({'success': False, 'error': 'Missing report or officer ID'}, status=400)
+
+        report = PoliceReport.objects.get(id=report_id)
+        officer = PoliceOfficer.objects.get(id=officer_id, station__station_id=station_id)
+
+        # Get corresponding eunitDriver
+        linked_driver = eunitDriver.objects.get(username=officer.username)
+
+        # ✅ Assign officer's corresponding eunitDriver
+        report.assigned_driver = linked_driver
+        report.status = 'accepted'
+        report.save()
+
+        # Mark officer as unavailable
+        officer.is_available = False
+        officer.save()
+
+        # Firestore update
+        try:
+            db = firestore.client()
+            doc_ref = db.collection('police_reports').document(str(report.id))
+            doc_ref.update({
+                'assigned_officer_id': officer.id,
+                'assigned_officer_name': f"{officer.first_name} {officer.last_name}",
+                'status': 'accepted',
+                'updated_at': firestore.SERVER_TIMESTAMP
+            })
+        except Exception as fe:
+            print("❌ Firestore update failed:", fe)
+
+        return JsonResponse({'success': True, 'officer_name': f"{officer.first_name} {officer.last_name}"})
+
+    except Exception as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+
 from django.shortcuts import render, redirect
 from .models import PoliceStation
 from django.contrib import messages
@@ -50,28 +233,45 @@ from django.shortcuts import render, redirect
 from police.models import PoliceStation
 from firebase_admin import firestore
 from SHUROKKHA.firebase_config import db  # Make sure this is your Firestore DB instance
+from django.shortcuts import render, redirect, get_object_or_404
+from police.models import PoliceStation, PoliceOfficer
+from emergencyReport.models import PoliceReport
+from app_auth.models import AppUser  # assuming it's used for submitted_by
+from django.contrib import messages
+
+from django.shortcuts import render, redirect, get_object_or_404
+from .models import PoliceStation
+from emergencyReport.models import PoliceReport  # make sure PoliceReport is imported
 
 def police_dashboard(request):
-    station_id = request.session.get('station_id')
+    station_id = request.session.get("station_id")
     if not station_id:
-        return redirect('police:police_login')
+        return redirect("police:police_login")
 
     try:
-        # Get station from MySQL
         station = PoliceStation.objects.get(station_id=station_id)
     except PoliceStation.DoesNotExist:
-        return redirect('police:police_login')
+        return redirect("police:police_login")
 
-    # You will now send station info to template; Firebase reports will be fetched via JS
-    context = {
-        'station': station,
-        'station_id': station.station_id,
-        'station_name': station.name,
-        'station_lat': station.latitude,
-        'station_lng': station.longitude
-    }
+    # Get reports assigned to this station (assuming you have a PoliceReport model)
+    reports = PoliceReport.objects.filter(assigned_station=station).select_related("location", "submitted_by")
 
-    return render(request, 'police/dashboard.html', context)
+    print(f"🚨 Dashboard loaded for police station {station_id} ({station.name})")
+    print(f"📦 Found {reports.count()} reports")
+
+    return render(
+        request,
+        "police/dashboard.html",
+        {
+            "station": station,
+            "station_id": station.station_id,
+            "station_name": station.name,
+            "police_lat": station.latitude or 0.0,
+            "police_lng": station.longitude or 0.0,
+        },
+    )
+
+
 from django.shortcuts import render, get_object_or_404
 from app_auth.models import AppUser
 
@@ -153,52 +353,3 @@ def police_user_info_api(request, user_id):
         return JsonResponse(user_data)
     except Exception as e:
         return JsonResponse({"success": False, "error": str(e)}, status=500)
-
-from django.shortcuts import render, get_object_or_404
-from .models import PoliceStation  # adjust if your models are different
-
-def manage_officers(request):
-    station_id = request.session.get('station_id')
-    if not station_id:
-        return redirect('police:police_login')
-
-    police_station = get_object_or_404(PoliceStation, station_id=station_id)
-    officers = PoliceOfficer.objects.filter(station=police_station)
-    return render(request, 'police/manage_officers.html', {
-        'police_station': police_station,
-        'officers': officers,
-    })
-from django.http import JsonResponse
-from .models import  PoliceStation
-from django.shortcuts import get_object_or_404
-
-def manage_officers_api(request):
-    station_id = request.session.get('station_id')
-    if not station_id:
-        return JsonResponse({'success': False, 'error': 'Unauthorized. Please log in again.'}, status=401)
-
-    try:
-        station = get_object_or_404(PoliceStation, station_id=station_id)
-        officers = PoliceOfficer.objects.filter(station=station)
-
-        data = []
-        for o in officers:
-            data.append({
-                'id': o.id,
-                'unit_id': o.unit_id,
-                'first_name': o.first_name,
-                'last_name': o.last_name,
-                'username': o.username,
-                'phone_number': o.phone_number,
-                'nid_number': o.nid_number,
-                'dob': str(o.dob),
-                'license_number': o.license_number,
-                'license_validity': str(o.license_validity) if o.license_validity else '',
-                'address': o.address,
-                'is_available': o.is_available,
-            })
-
-        return JsonResponse({'success': True, 'officers': data})
-
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)

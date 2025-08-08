@@ -324,6 +324,8 @@ def create_police_report(request):
 
         # Save to Firebase for real-time updates
         try:
+
+
             doc_ref = db.collection('police_reports').document(str(police_report.id))
             doc_ref.set({
                 'report_id': police_report.id,
@@ -332,8 +334,9 @@ def create_police_report(request):
                 'longitude': longitude,
                 'address': address,
                 'anonymous': anonymous,
-                'submitted_by': None if anonymous else user,
+                'user_id': None if anonymous else user.id,
                 'assigned_station': assigned_station.name if assigned_station else None,
+                'assigned_station_id': assigned_station.station_id,
                 'status': 'pending',
                 'timestamp': firestore.SERVER_TIMESTAMP,
                 'media_attached': media_file is not None,
@@ -357,6 +360,73 @@ def create_police_report(request):
 
     except ValueError as e:
         return JsonResponse({'error': 'Invalid data format'}, status=400)
+    except Exception as e:
+        traceback.print_exc()
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+def update_operator_status(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "Only POST requests are allowed."}, status=405)
+
+    try:
+        data = json.loads(request.body)
+        report_id = data.get('report_id')
+        report_type = data.get('report_type')
+        operator_status = data.get('operator_status')
+        assigned_operator_id = data.get('assigned_operator_id')  # Updated parameter name
+
+        if not all([report_id, report_type, operator_status]):
+            return JsonResponse({"error": "Missing required fields"}, status=400)
+
+        # Get the appropriate report model
+        if report_type == 'fire':
+            model_class = FireReport
+            collection_name = 'fire_reports'
+        elif report_type == 'medical':
+            model_class = MedicalReport
+            collection_name = 'medical_reports'
+        elif report_type == 'police':
+            model_class = PoliceReport
+            collection_name = 'police_reports'
+        else:
+            return JsonResponse({"error": "Invalid report type"}, status=400)
+
+        # Update Django model
+        try:
+            report = model_class.objects.get(id=report_id)
+            report.operator_status = operator_status
+            
+            if operator_status == 'assigned' and assigned_operator_id:
+                report.assigned_operator_id = assigned_operator_id
+            
+            report.save()
+        except model_class.DoesNotExist:
+            return JsonResponse({"error": "Report not found"}, status=404)
+
+        # Update Firebase document
+        try:
+            doc_ref = db.collection(collection_name).document(str(report_id))
+            update_data = {
+                'operator_status': operator_status
+            }
+            
+            if operator_status == 'assigned' and assigned_operator_id:
+                update_data['assigned_operator_id'] = assigned_operator_id
+            
+            doc_ref.update(update_data)
+        except Exception as e:
+            print(f"Firebase update error: {e}")
+            # Continue even if Firebase update fails
+
+        return JsonResponse({
+            'success': True,
+            'message': 'Operator status updated successfully'
+        })
+
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON data'}, status=400)
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)

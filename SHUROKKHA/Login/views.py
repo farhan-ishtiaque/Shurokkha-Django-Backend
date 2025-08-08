@@ -6,7 +6,7 @@ from django.contrib import messages
 from .models import User, Task,TaskSerializer
 from .forms import CustomUserCreationForm, CustomUserChangeForm, UserIDLoginForm
 from police.forms import PoliceStationForm
-from police.models import  PoliceStation
+from police.models import PoliceStation
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
 from geopy.distance import geodesic as geopy_distance
@@ -15,11 +15,15 @@ from firestation.models import FireStation,Location
 from firestation.forms import FireStationForm
 from medical.models import Hospital,Location
 from medical.forms import HospitalForm
-from emergencyReport.models import FireReport,MedicalReport
+from emergencyReport.models import FireReport, MedicalReport, PoliceReport
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
+from django.http import JsonResponse
 from eunit.models import eunitDriver
-from geopy.distance import geodesic as geopy_distance
 from firebase_admin import firestore
+from geopy.distance import geodesic as geopy_distance
+from SHUROKKHA.firebase_config import db
+import json
 @login_required
 def register_hospital(request):
     if request.user.role != 'admin':
@@ -102,31 +106,265 @@ def verify_fire_report(request):
 from django.db.models import Q
 @login_required
 def operator_dashboard(request):
-    user = request.user
+    # Now just render the template - data comes from Firestore in real-time
+    return render(request, 'login/operator_dashboard.html')
 
-    # 🔥 Fire Reports
-    all_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station')\
-        .filter(Q(operator_status='registered') | Q(assigned_operator=user)) #Q Used to construct complex queries with OR / AND / NOT
+@csrf_exempt
+@login_required
+def get_available_drivers(request):
+    """API endpoint to get available drivers for a specific service type"""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Invalid method'})
+    
+    try:
+        import json
+        data = json.loads(request.body)
+        service_type = data.get('type')  # 'fire', 'medical', 'police'
+        report_lat = data.get('latitude')
+        report_lng = data.get('longitude')
+        
+        if not service_type or not report_lat or not report_lng:
+            return JsonResponse({'success': False, 'error': 'Missing required data'})
+        
+        # Get drivers based on service type
+        drivers_data = []
+        
+        if service_type == 'fire':
+            # Get fire station drivers
+            fire_drivers = eunitDriver.objects.filter(
+                fire__isnull=False, 
+                is_available=True
+            ).select_related('fire')
+            
+            for driver in fire_drivers:
+                if driver.latitude and driver.longitude:
+                    distance = geopy_distance(
+                        (report_lat, report_lng), 
+                        (driver.latitude, driver.longitude)
+                    ).kilometers
+                    
+                    drivers_data.append({
+                        'id': driver.id,
+                        'first_name': driver.first_name,
+                        'last_name': driver.last_name,
+                        'phone_number': driver.phone_number,
+                        'unit_id': driver.unit_id,
+                        'address': driver.address,
+                        'distance': f"{distance:.2f}",
+                        'fire_station_name': driver.fire.name if driver.fire else None,
+                        'service_type': 'fire'
+                    })
+        
+        elif service_type == 'medical':
+            # Get hospital drivers
+            medical_drivers = eunitDriver.objects.filter(
+                hospital__isnull=False, 
+                is_available=True
+            ).select_related('hospital')
+            
+            for driver in medical_drivers:
+                if driver.latitude and driver.longitude:
+                    distance = geopy_distance(
+                        (report_lat, report_lng), 
+                        (driver.latitude, driver.longitude)
+                    ).kilometers
+                    
+                    drivers_data.append({
+                        'id': driver.id,
+                        'first_name': driver.first_name,
+                        'last_name': driver.last_name,
+                        'phone_number': driver.phone_number,
+                        'unit_id': driver.unit_id,
+                        'address': driver.address,
+                        'distance': f"{distance:.2f}",
+                        'hospital_name': driver.hospital.name if driver.hospital else None,
+                        'service_type': 'medical'
+                    })
+        
+        elif service_type == 'police':
+            # Get police drivers
+            police_drivers = eunitDriver.objects.filter(
+                police__isnull=False, 
+                is_available=True
+            ).select_related('police')
+            
+            for driver in police_drivers:
+                if driver.latitude and driver.longitude:
+                    distance = geopy_distance(
+                        (report_lat, report_lng), 
+                        (driver.latitude, driver.longitude)
+                    ).kilometers
+                    
+                    drivers_data.append({
+                        'id': driver.id,
+                        'first_name': driver.first_name,
+                        'last_name': driver.last_name,
+                        'phone_number': driver.phone_number,
+                        'unit_id': driver.unit_id,
+                        'address': driver.address,
+                        'distance': f"{distance:.2f}",
+                        'police_station_name': driver.police.name if driver.police else None,
+                        'service_type': 'police'
+                    })
+        
+        # Sort by distance
+        drivers_data.sort(key=lambda x: float(x['distance']))
+        
+        return JsonResponse({
+            'success': True,
+            'drivers': drivers_data,
+            'count': len(drivers_data)
+        })
+        
+    except Exception as e:
+        print(f"❌ Error getting drivers: {str(e)}")
+        return JsonResponse({'success': False, 'error': str(e)})
 
-    unverified_reports = FireReport.objects.select_related('location', 'submitted_by', 'assigned_station').filter(
-    Q(operator_status='registered', assigned_operator__isnull=True, submitted_by__rating__lt=0) |
-    Q(assigned_operator=user, submitted_by__rating__lt=0)
-)
-
-
-    # 🚑 Medical Reports
-    medical_serious = MedicalReport.objects.filter(
-        category='serious', operator_status='registered'
-    ) | MedicalReport.objects.filter(assigned_operator=user)
-
-    medical_all = MedicalReport.objects.filter(operator_status='registered') | MedicalReport.objects.filter(assigned_operator=user)
-
-    return render(request, 'login/operator_dashboard.html', {
-        'all_reports': all_reports.distinct(),
-        'unverified_reports': unverified_reports.distinct(),
-        'medical_serious': medical_serious.distinct(),
-        'medical_all': medical_all.distinct(),
-    })
+@csrf_exempt
+@login_required
+def assign_driver_to_report(request):
+    """API endpoint to assign a specific driver to a report"""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Invalid method'})
+    
+    try:
+        import json
+        data = json.loads(request.body)
+        service_type = data.get('type')
+        report_id = data.get('report_id')
+        driver_id = data.get('driver_id')
+        
+        if not service_type or not report_id or not driver_id:
+            return JsonResponse({'success': False, 'error': 'Missing required data'})
+        
+        # Get the driver
+        try:
+            driver = eunitDriver.objects.get(id=driver_id, is_available=True)
+        except eunitDriver.DoesNotExist:
+            return JsonResponse({'success': False, 'error': 'Driver not found or not available'})
+        
+        # Validate driver type matches service type
+        if service_type == 'fire' and not driver.fire:
+            return JsonResponse({'success': False, 'error': 'Driver is not assigned to a fire station'})
+        elif service_type == 'medical' and not driver.hospital:
+            return JsonResponse({'success': False, 'error': 'Driver is not assigned to a hospital'})
+        elif service_type == 'police' and not driver.police:
+            return JsonResponse({'success': False, 'error': 'Driver is not assigned to a police station'})
+        
+        # Get current user (operator)
+        current_operator = request.user
+        
+        # Update Firestore
+        db = firestore.client()
+        collection_name = f"{service_type}_reports"
+        doc_ref = db.collection(collection_name).document(str(report_id))
+        
+        update_data = {
+            'assigned_driver_id': driver.id,
+            'assigned_driver_name': f"{driver.first_name} {driver.last_name}",
+            'assigned_operator_id': current_operator.id,
+            'assigned_operator_name': f"{current_operator.first_name} {current_operator.last_name}",
+            'operator_status': 'assigned',
+            'assigned_at': firestore.SERVER_TIMESTAMP,
+            'updated_at': firestore.SERVER_TIMESTAMP
+        }
+        
+        # Add service-specific assignment info
+        if service_type == 'fire':
+            update_data['assigned_station_id'] = driver.fire.station_id
+            update_data['assigned_station_name'] = driver.fire.name
+        elif service_type == 'medical':
+            update_data['assigned_hospital_id'] = driver.hospital.hospital_id
+            update_data['assigned_hospital_name'] = driver.hospital.name
+        elif service_type == 'police':
+            update_data['assigned_station_id'] = driver.police.station_id
+            update_data['assigned_station_name'] = driver.police.name
+        
+        doc_ref.update(update_data)
+        
+        # Update MySQL
+        try:
+            if service_type == 'fire':
+                report = FireReport.objects.get(id=report_id)
+                report.assigned_driver = driver
+                report.assigned_station = driver.fire
+                report.assigned_operator = current_operator
+                report.operator_status = 'assigned'
+                report.save()
+            elif service_type == 'medical':
+                report = MedicalReport.objects.get(id=report_id)
+                report.assigned_driver = driver
+                report.assigned_hospital = driver.hospital
+                report.assigned_operator = current_operator
+                report.operator_status = 'assigned'
+                report.save()
+            elif service_type == 'police':
+                report = PoliceReport.objects.get(id=report_id)
+                report.assigned_driver = driver
+                report.assigned_station = driver.police
+                report.assigned_operator = current_operator
+                report.operator_status = 'assigned'
+                report.save()
+        except Exception as mysql_error:
+            print(f"⚠️ MySQL update failed: {mysql_error}")
+        
+        # Mark driver as unavailable in Django
+        driver.is_available = False
+        driver.save()
+        
+        # Also mark driver as unavailable in Firebase
+        try:
+            driver_ref = db.collection('drivers').document(str(driver.id))
+            driver_ref.set({
+                'id': driver.id,
+                'first_name': driver.first_name,
+                'last_name': driver.last_name,
+                'phone_number': driver.phone_number,
+                'unit_id': driver.unit_id,
+                'is_available': False,
+                'service_type': service_type,
+                'latitude': driver.latitude,
+                'longitude': driver.longitude,
+                'updated_at': firestore.SERVER_TIMESTAMP
+            }, merge=True)
+            
+            # Add service-specific info
+            if service_type == 'fire' and driver.fire:
+                driver_ref.update({
+                    'fire_station_id': driver.fire.station_id,
+                    'fire_station_name': driver.fire.name
+                })
+            elif service_type == 'medical' and driver.hospital:
+                driver_ref.update({
+                    'hospital_id': driver.hospital.hospital_id,
+                    'hospital_name': driver.hospital.name
+                })
+            elif service_type == 'police' and driver.police:
+                driver_ref.update({
+                    'police_station_id': driver.police.station_id,
+                    'police_station_name': driver.police.name
+                })
+                
+            print(f"✅ Driver {driver.first_name} {driver.last_name} marked as unavailable in Firebase")
+            
+        except Exception as firebase_driver_error:
+            print(f"⚠️ Failed to update driver availability in Firebase: {firebase_driver_error}")
+            # Don't fail the entire operation if Firebase driver update fails
+        
+        print(f"✅ Assigned {service_type} report {report_id} to driver {driver.first_name} {driver.last_name}")
+        print(f"✅ Operator {current_operator.first_name} {current_operator.last_name} assigned to report")
+        print(f"✅ Driver {driver.first_name} {driver.last_name} marked as unavailable in Django")
+        
+        return JsonResponse({
+            'success': True,
+            'driver_name': f"{driver.first_name} {driver.last_name}",
+            'service_name': getattr(driver, service_type).name if hasattr(driver, service_type) else 'Unknown',
+            'operator_status': 'assigned'
+        })
+        
+    except Exception as e:
+        print(f"❌ Assignment error: {str(e)}")
+        return JsonResponse({'success': False, 'error': str(e)})
 
 @login_required
 @csrf_exempt
@@ -145,17 +383,275 @@ def mark_report_assigned2(request):
 @csrf_exempt
 @login_required
 def mark_report_assigned(request):
+    """API endpoint for operators to take cases"""
     if request.method == 'POST':
-        report_id = request.POST.get('report_id')
         try:
-            report = FireReport.objects.get(id=report_id)
-            if report.operator_status != 'assigned':
-             report.operator_status = 'assigned'
-             report.assigned_operator = request.user
-             report.save()
-        except FireReport.DoesNotExist:
-            pass
-    return redirect(request.META.get('HTTP_REFERER', '/'))
+            # Check if it's JSON data (from operator dashboard)
+            if request.content_type == 'application/json':
+                data = json.loads(request.body)
+                report_id = data.get('report_id')
+                report_type = data.get('report_type')
+                operator_id = data.get('assigned_operator_id')
+            else:
+                # Fallback to form data
+                report_id = request.POST.get('report_id')
+                report_type = request.POST.get('report_type', 'fire')  # default to fire if not specified
+                operator_id = request.user.id
+            
+            if not report_id:
+                return JsonResponse({'success': False, 'error': 'Report ID is required'})
+            
+            # Update Firebase first
+            try:
+                collection_name = f"{report_type}_reports"
+                fire_reports_ref = db.collection(collection_name).document(str(report_id))
+                
+                update_data = {
+                    'operator_status': 'assigned',
+                    'assigned_operator_id': str(operator_id),
+                    'assigned_operator_name': f"{request.user.first_name} {request.user.last_name}",
+                    'assignment_timestamp': firestore.SERVER_TIMESTAMP
+                }
+                
+                fire_reports_ref.update(update_data)
+                print(f"✅ Firebase updated for {report_type} report {report_id}")
+                
+            except Exception as firebase_error:
+                print(f"❌ Firebase error: {firebase_error}")
+                return JsonResponse({'success': False, 'error': f'Firebase update failed: {str(firebase_error)}'})
+            
+            # Also try to update Django model if it exists
+            try:
+                if report_type == 'fire':
+                    report = FireReport.objects.get(id=report_id)
+                elif report_type == 'medical':
+                    report = MedicalReport.objects.get(id=report_id)
+                elif report_type == 'police':
+                    report = PoliceReport.objects.get(id=report_id)
+                else:
+                    # If report type not recognized, just return success for Firebase update
+                    return JsonResponse({'success': True, 'message': 'Case assigned successfully'})
+                
+                if report.operator_status != 'assigned':
+                    report.operator_status = 'assigned'
+                    report.assigned_operator = request.user
+                    report.save()
+                    print(f"✅ Django model updated for {report_type} report {report_id}")
+                    
+            except Exception as django_error:
+                print(f"⚠️ Django model update failed (continuing anyway): {django_error}")
+                # Don't fail the entire operation if Django model update fails
+            
+            if request.content_type == 'application/json':
+                return JsonResponse({'success': True, 'message': 'Case assigned successfully'})
+            else:
+                return redirect(request.META.get('HTTP_REFERER', '/'))
+                
+        except Exception as e:
+            print(f"❌ Assignment error: {str(e)}")
+            if request.content_type == 'application/json':
+                return JsonResponse({'success': False, 'error': str(e)})
+            else:
+                return redirect(request.META.get('HTTP_REFERER', '/'))
+    
+    return JsonResponse({'success': False, 'error': 'Only POST method allowed'})
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def mark_station_assigned(request):
+    """API endpoint to assign station to a report in Django database"""
+    try:
+        data = json.loads(request.body)
+        report_id = data.get('report_id')
+        report_type = data.get('report_type', 'fire')  # default to fire
+        station_id = data.get('station_id')
+        station_name = data.get('station_name')
+        
+        if not all([report_id, station_id]):
+            return JsonResponse({'success': False, 'error': 'Report ID and Station ID are required'}, status=400)
+        
+        print(f"🏢 Updating Django database: {report_type} report {report_id} -> station {station_id}")
+        
+        # Update Django model based on report type
+        try:
+            if report_type == 'fire':
+                from emergencyReport.models import FireReport
+                from firestation.models import FireStation
+                
+                # Find the Django report and station
+                try:
+                    # Try to find by ID first
+                    report = FireReport.objects.get(id=report_id)
+                except FireReport.DoesNotExist:
+                    # If not found by ID, this might be a Firebase-only report
+                    print(f"⚠️ FireReport with ID {report_id} not found in Django database")
+                    return JsonResponse({'success': True, 'message': 'Firebase updated, Django report not found'})
+                
+                try:
+                    station = FireStation.objects.get(station_id=station_id)
+                except FireStation.DoesNotExist:
+                    return JsonResponse({'success': False, 'error': f'Fire station {station_id} not found'}, status=404)
+                
+                # Update the report with assigned station
+                report.assigned_station = station
+                report.save()
+                
+                print(f"✅ Django FireReport {report_id} assigned to station {station_name}")
+                
+            elif report_type == 'medical':
+                # For medical reports, you might need to add station assignment logic
+                print(f"⚠️ Medical report station assignment not yet implemented")
+                return JsonResponse({'success': True, 'message': 'Medical station assignment not implemented'})
+                
+            elif report_type == 'police':
+                # For police reports, you might need to add station assignment logic  
+                print(f"⚠️ Police report station assignment not yet implemented")
+                return JsonResponse({'success': True, 'message': 'Police station assignment not implemented'})
+            
+            else:
+                return JsonResponse({'success': False, 'error': f'Unknown report type: {report_type}'}, status=400)
+                
+        except Exception as model_error:
+            print(f"❌ Django model update error: {model_error}")
+            return JsonResponse({'success': False, 'error': f'Database update failed: {str(model_error)}'}, status=500)
+        
+        return JsonResponse({
+            'success': True, 
+            'message': f'Station {station_name} assigned successfully to {report_type} report'
+        })
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON data'}, status=400)
+    except Exception as e:
+        print(f"❌ Station assignment error: {e}")
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def assign_nearest_medical_driver(request):
+    """API endpoint to find and assign the nearest available medical driver to a report"""
+    try:
+        data = json.loads(request.body)
+        report_id = data.get('report_id')
+        latitude = float(data.get('latitude'))
+        longitude = float(data.get('longitude'))
+        
+        if not all([report_id, latitude, longitude]):
+            return JsonResponse({'success': False, 'error': 'Missing required parameters'}, status=400)
+        
+        # Get all available medical drivers (those with hospital assignments)
+        medical_drivers = eunitDriver.objects.filter(
+            hospital__isnull=False,  # Must be registered under a hospital
+            is_available=True        # Must be available
+        ).select_related('hospital')
+        
+        if not medical_drivers.exists():
+            return JsonResponse({'success': False, 'error': 'No available medical drivers found'}, status=404)
+        
+        # Calculate distances and find nearest
+        nearest_driver = None
+        min_distance = float('inf')
+        
+        for driver in medical_drivers:
+            if driver.latitude and driver.longitude:
+                # Calculate distance using geopy
+                distance = geopy_distance(
+                    (latitude, longitude), 
+                    (driver.latitude, driver.longitude)
+                ).kilometers
+                
+                if distance < min_distance:
+                    min_distance = distance
+                    nearest_driver = driver
+        
+        if not nearest_driver:
+            return JsonResponse({'success': False, 'error': 'No nearby medical drivers with valid coordinates'}, status=404)
+        
+        # Get current operator
+        current_operator = request.user
+        
+        # Update Firebase with the assigned driver
+        try:
+            medical_reports_ref = db.collection('medical_reports').document(report_id)
+            update_data = {
+                'assigned_driver_id': nearest_driver.id,
+                'assigned_driver_name': f"{nearest_driver.first_name} {nearest_driver.last_name}",
+                'assigned_hospital_id': nearest_driver.hospital.hospital_id,
+                'assigned_hospital_name': nearest_driver.hospital.name,
+                'assigned_operator_id': current_operator.id,
+                'assigned_operator_name': f"{current_operator.first_name} {current_operator.last_name}",
+                'distance_km': round(min_distance, 2),
+                'operator_status': 'assigned',
+                'driver_assigned_at': firestore.SERVER_TIMESTAMP,
+                'updated_at': firestore.SERVER_TIMESTAMP
+            }
+            
+            medical_reports_ref.update(update_data)
+            print(f"🏥 Assigned nearest medical driver {nearest_driver.first_name} {nearest_driver.last_name} ({min_distance:.2f} km) to report {report_id}")
+            
+        except Exception as firebase_error:
+            print(f"❌ Firebase update error: {firebase_error}")
+            return JsonResponse({'success': False, 'error': 'Failed to update assignment'}, status=500)
+        
+        # Update Django database
+        try:
+            medical_report = MedicalReport.objects.get(id=report_id)
+            medical_report.assigned_driver = nearest_driver
+            medical_report.assigned_hospital = nearest_driver.hospital
+            medical_report.assigned_operator = current_operator
+            medical_report.operator_status = 'assigned'
+            medical_report.save()
+            print(f"✅ Django MedicalReport {report_id} updated with driver assignment")
+            
+        except MedicalReport.DoesNotExist:
+            print(f"⚠️ MedicalReport with ID {report_id} not found in Django database")
+        except Exception as django_error:
+            print(f"❌ Django model update error: {django_error}")
+        
+        # Mark driver as unavailable in Django
+        nearest_driver.is_available = False
+        nearest_driver.save()
+        print(f"✅ Driver {nearest_driver.first_name} {nearest_driver.last_name} marked as unavailable in Django")
+        
+        # Also mark driver as unavailable in Firebase
+        try:
+            driver_ref = db.collection('drivers').document(str(nearest_driver.id))
+            driver_ref.set({
+                'id': nearest_driver.id,
+                'first_name': nearest_driver.first_name,
+                'last_name': nearest_driver.last_name,
+                'phone_number': nearest_driver.phone_number,
+                'unit_id': nearest_driver.unit_id,
+                'is_available': False,
+                'hospital_id': nearest_driver.hospital.hospital_id if nearest_driver.hospital else None,
+                'hospital_name': nearest_driver.hospital.name if nearest_driver.hospital else None,
+                'service_type': 'medical',
+                'latitude': nearest_driver.latitude,
+                'longitude': nearest_driver.longitude,
+                'updated_at': firestore.SERVER_TIMESTAMP
+            }, merge=True)
+            print(f"✅ Driver {nearest_driver.first_name} {nearest_driver.last_name} marked as unavailable in Firebase")
+            
+        except Exception as firebase_driver_error:
+            print(f"⚠️ Failed to update driver availability in Firebase: {firebase_driver_error}")
+            # Don't fail the entire operation if Firebase driver update fails
+        
+        return JsonResponse({
+            'success': True,
+            'driver_id': nearest_driver.id,
+            'driver_name': f"{nearest_driver.first_name} {nearest_driver.last_name}",
+            'hospital_name': nearest_driver.hospital.name,
+            'distance_km': round(min_distance, 2),
+            'phone_number': nearest_driver.phone_number,
+            'unit_id': nearest_driver.unit_id,
+            'message': f'Successfully assigned {nearest_driver.first_name} {nearest_driver.last_name} from {nearest_driver.hospital.name}'
+        })
+        
+    except ValueError as e:
+        return JsonResponse({'success': False, 'error': 'Invalid latitude or longitude'}, status=400)
+    except Exception as e:
+        print(f"❌ Error in assign_nearest_medical_driver: {e}")
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
 
 @login_required
 def admin_dashboard(request):
@@ -289,16 +785,22 @@ def search_list(request):
 def add_police_station(request):
     if request.user.role != 'admin':
         return redirect('redirect_user')
+
     if request.method == 'POST':
         form = PoliceStationForm(request.POST)
         if form.is_valid():
             station = form.save(commit=False)
             station.password = "police123"
+            # ✅ Extract lat/lng/address from POST manually
+            station.latitude = request.POST.get('latitude')
+            station.longitude = request.POST.get('longitude')
+            station.address = request.POST.get('address')
             station.save()
             return redirect('police_station_list')
     else:
         form = PoliceStationForm()
     return render(request, 'login/add_station.html', {'form': form})
+
 
 @login_required
 def police_station_list(request):
@@ -358,13 +860,35 @@ def assign_medical_report(request, report_id):
     # Assign driver to report
     report.assigned_driver = closest_driver
     report.assigned_operator = request.user
-    report.status = 'accepted'
     report.operator_status = 'assigned'
     report.save()
 
-    # Mark driver as unavailable
+    # Mark driver as unavailable in Django
     closest_driver.is_available = False
     closest_driver.save()
+    
+    # Also mark driver as unavailable in Firebase
+    try:
+        driver_ref = db.collection('drivers').document(str(closest_driver.id))
+        driver_ref.set({
+            'id': closest_driver.id,
+            'first_name': closest_driver.first_name,
+            'last_name': closest_driver.last_name,
+            'phone_number': closest_driver.phone_number,
+            'unit_id': closest_driver.unit_id,
+            'is_available': False,
+            'hospital_id': closest_driver.hospital.hospital_id if closest_driver.hospital else None,
+            'hospital_name': closest_driver.hospital.name if closest_driver.hospital else None,
+            'service_type': 'medical',
+            'latitude': closest_driver.latitude,
+            'longitude': closest_driver.longitude,
+            'updated_at': firestore.SERVER_TIMESTAMP
+        }, merge=True)
+        print(f"✅ Driver {closest_driver.first_name} {closest_driver.last_name} marked as unavailable in Firebase")
+        
+    except Exception as firebase_driver_error:
+        print(f"⚠️ Failed to update driver availability in Firebase: {firebase_driver_error}")
+        # Don't fail the entire operation if Firebase driver update fails
 
     # ✅ Update Firestore
     db = firestore.client()
@@ -444,3 +968,49 @@ def assign_fire_report(request, report_id):
     messages.success(request, f"Assigned to {assigned_station.name} ({distance_km} km away)")
 
     return redirect('operator_dashboard')
+
+
+@csrf_exempt
+def operator_user_info_api(request, user_id):
+    """API endpoint to get user information for operator dashboard"""
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Not authenticated"}, status=401)
+    
+    try:
+        from app_auth.models import AppUser
+        user = AppUser.objects.get(id=user_id)
+        
+        user_data = {
+            'first_name': user.first_name or '',
+            'last_name': user.last_name or '',
+            'email': user.email or '',
+            'phone_number': user.phone_number or '',
+            'date_of_birth': user.date_of_birth.isoformat() if user.date_of_birth else None,
+            'nid_number': user.nid_number or '',
+            'address': user.address or '',
+            'emergency_contact_1': user.emergency_contact1 or '',
+            'emergency_contact_2': user.emergency_contact2 or '',
+            'emergency_contact_3': user.emergency_contact3 or '',
+            'blood_group': user.blood_group or '',
+            'health_conditions': user.health_conditions or '',
+            'allergies': user.allergies or '',
+            'rating': user.rating if user.rating is not None else 0,
+            'nid_front_image': user.nid_front_image.url if user.nid_front_image else None,
+            'selfie_image': user.selfie_image.url if user.selfie_image else None,
+        }
+        
+        return JsonResponse({
+            'success': True,
+            'user': user_data
+        })
+        
+    except AppUser.DoesNotExist:
+        return JsonResponse({
+            'success': False,
+            'error': 'User not found'
+        }, status=404)
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
