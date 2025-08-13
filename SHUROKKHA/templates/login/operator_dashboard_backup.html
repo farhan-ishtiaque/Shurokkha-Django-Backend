@@ -1,0 +1,1287 @@
+{% extends 'login/base.html' %}
+{% load static %}
+{% block title %}Operator Dashboard{% endblock %}
+
+{% block content %}
+<!-- Navbar -->
+<nav class="navbar navbar-expand-lg" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0;">
+  <div class="container-fluid">
+    <a class="navbar-brand text-white fw-bold" href="#">🚨 SHUROKKHA</a>
+    <div class="navbar-nav ms-auto">
+      <span class="navbar-text text-white me-3">👤 Operator: {{ request.user.username }}</span>
+      <a href="{% url 'login' %}" class="btn btn-outline-light btn-sm">Logout</a>
+    </div>
+  </div>
+</nav>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<style>
+  /* Override base container styles for full-screen dashboard */
+  .container {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  
+  .dashboard-container {
+    display: flex;
+    height: calc(100vh - 60px); /* Subtract navbar height */
+  }
+  .left-panel {
+    width: 40%;
+    padding: 20px;
+    overflow-y: auto;
+    border-right: 1px solid #ccc;
+    background-color: #f8f9fa;
+  }
+  .right-panel {
+    flex: 1;
+    position: relative;
+  }
+  #map {
+    width: 100%;
+    height: 100%;
+  }
+  .report-card {
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 15px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+  }
+  .report-card:hover {
+    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    transform: translateY(-2px);
+  }
+  .report-card.fire { border-left: 5px solid #dc3545; }
+  .report-card.medical { border-left: 5px solid #198754; }
+  .report-card.police { border-left: 5px solid #0d6efd; }
+  .status-badge {
+    padding: 4px 8px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: bold;
+  }
+  .status-pending { background-color: #ffc107; color: #000; }
+  .status-assigned { background-color: #17a2b8; color: white; }
+  .status-completed { background-color: #28a745; color: white; }
+  .priority-high { background-color: #dc3545; color: white; }
+  .priority-medium { background-color: #ffc107; color: #000; }
+  .priority-low { background-color: #6c757d; color: white; }
+  .report-card.border-danger {
+    border: 2px solid #dc3545 !important;
+    box-shadow: 0 0 10px rgba(220, 53, 69, 0.3);
+  }
+  .report-card.border-warning {
+    border: 2px solid #ffc107 !important;
+    box-shadow: 0 0 10px rgba(255, 193, 7, 0.3);
+  }
+  .loading-spinner {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 200px;
+  }
+</style>
+
+<div class="dashboard-container">
+
+  <!-- Left Panel -->
+  <div class="left-panel">
+    <h4 class="mb-3 text-primary fw-bold">🚨 Operator Dashboard</h4>
+    <div class="mb-3">
+      <span class="badge bg-danger me-2" id="fire-count">🔥 Fire: 0</span>
+      <span class="badge bg-success me-2" id="medical-count">🚑 Medical: 0</span>
+      <span class="badge bg-primary" id="police-count">👮 Police: 0</span>
+    </div>
+
+    <!-- Main Tabs -->
+    <ul class="nav nav-tabs" id="mainTab" role="tablist">
+      <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#fire-tab">🔥 Fire</a></li>
+      <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#ambulance-tab">🚑 Ambulance</a></li>
+      <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#police-tab">👮 Police</a></li>
+    </ul>
+
+    <div class="tab-content pt-3">
+      
+      <!-- 🔥 Fire Tab -->
+      <div class="tab-pane fade show active" id="fire-tab">
+        <ul class="nav nav-pills mb-2">
+          <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#fire-unassigned">❗ Unverified</a></li>
+          <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#fire-all">📋 All Cases</a></li>
+        </ul>
+        <div class="tab-content">
+          <div class="tab-pane fade show active" id="fire-unassigned">
+            <div id="fire-unassigned-list">
+              <div class="loading-spinner">
+                <div class="spinner-border text-danger"></div>
+              </div>
+            </div>
+          </div>
+          <div class="tab-pane fade" id="fire-all">
+            <div id="fire-all-list">
+              <div class="loading-spinner">
+                <div class="spinner-border text-danger"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 🚑 Ambulance Tab -->
+      <div class="tab-pane fade" id="ambulance-tab">
+        <ul class="nav nav-pills mb-2">
+          <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#ambulance-serious">🚨 Urgent  cases</a></li>
+          <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#ambulance-all">📋 All Cases</a></li>
+        </ul>
+        <div class="tab-content">
+          <div class="tab-pane fade show active" id="ambulance-serious">
+            <div id="medical-serious-list">
+              <div class="loading-spinner">
+                <div class="spinner-border text-success"></div>
+              </div>
+            </div>
+          </div>
+          <div class="tab-pane fade" id="ambulance-all">
+            <div id="medical-all-list">
+              <div class="loading-spinner">
+                <div class="spinner-border text-success"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 👮 Police Tab -->
+      <div class="tab-pane fade" id="police-tab">
+        <ul class="nav nav-pills mb-2">
+          <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#police-unassigned">❗ Unassigned</a></li>
+          <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#police-all">📋 All Cases</a></li>
+        </ul>
+        <div class="tab-content">
+          <div class="tab-pane fade show active" id="police-unassigned">
+            <div id="police-unassigned-list">
+              <div class="loading-spinner">
+                <div class="spinner-border text-primary"></div>
+              </div>
+            </div>
+          </div>
+          <div class="tab-pane fade" id="police-all">
+            <div id="police-all-list">
+              <div class="loading-spinner">
+                <div class="spinner-border text-primary"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Panel: Map -->
+  <div class="right-panel">
+    <div id="map"></div>
+  </div>
+</div>
+
+<!-- Assign Driver Modal -->
+<div class="modal fade" id="assignDriverModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header bg-warning">
+        <h5 class="modal-title">🚗 Assign Driver</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="assignDriverContent">
+        <div class="text-center">
+          <div class="spinner-border"></div>
+          <p>Loading available drivers...</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-warning" id="confirmAssignDriverBtn" onclick="confirmAssignDriver()" disabled>Assign Driver</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Report Details Modal -->
+<div class="modal fade" id="reportDetailsModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header bg-info text-white">
+        <h5 class="modal-title">📋 Report Details</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="reportDetailsContent">
+        <div class="text-center">
+          <div class="spinner-border"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Firebase Scripts -->
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+
+<script>
+try {
+  // Firebase Configuration
+  const firebaseConfig = {
+    apiKey: "AIzaSyCAjy_k2A_av7SDX2s40j5LDDHo9C23A0U",
+    authDomain: "shurokkha-d4430.firebaseapp.com",
+    projectId: "shurokkha-d4430",
+    storageBucket: "shurokkha-d4430.appspot.com",
+    messagingSenderId: "45306577645",
+    appId: "1:45306577645:web:32ec70dd09f294073ec2e4"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+
+  // Global variables
+  let map;
+  let markers = [];
+  let reports = {
+    fire: [],
+    medical: [],
+    police: []
+  };
+
+  // Debouncing mechanism to prevent excessive updates
+  let updateTimeout = null;
+  function debounceUpdate(callback, delay = 500) {
+    if (updateTimeout) {
+      clearTimeout(updateTimeout);
+    }
+    updateTimeout = setTimeout(callback, delay);
+  }
+
+  // Clear markers from map
+  function clearMarkers() {
+    if (map && markers.length > 0) {
+      markers.forEach(marker => map.removeLayer(marker));
+      markers = [];
+    }
+  }
+
+  // Add marker to map
+  function addMarker(report, type) {
+    if (!report.latitude || !report.longitude) return;
+    
+    let icon;
+    switch(type) {
+      case 'fire':
+        icon = '🔥';
+        break;
+      case 'medical':
+        icon = '🚑';
+        break;
+      case 'police':
+        icon = '👮';
+        break;
+    }
+    
+    // Determine priority display for medical reports
+    let priorityDisplay = report.priority || 'medium';
+    if (type === 'medical' && !report.assigned_hospital_id) {
+      priorityDisplay = 'serious';
+    }
+    
+    const marker = L.marker([report.latitude, report.longitude]).addTo(map)
+      .bindPopup(`
+        <strong>${icon} ${report.description}</strong><br>
+        <strong>Address:</strong> ${report.address}<br>
+        <strong>Status:</strong> ${report.status || 'pending'}<br>
+        <strong>Priority:</strong> ${priorityDisplay}
+      `);
+    markers.push(marker);
+  }
+
+  // Create report card HTML
+  function createReportCard(report, type, id, filter = 'all') {
+    const statusClass = `status-${report.status || 'pending'}`;
+    
+    // Check if this case has been escalated
+    const isEscalated = shouldEscalateToSerious(report);
+    
+    // Determine case type for serious tab
+    let caseTypeBadge = '';
+    if (filter === 'serious' && type === 'medical') {
+      // Debug: Log the case details
+      console.log(`Case ${report.id}: category="${report.category}", priority="${report.priority}", isEscalated=${isEscalated}`);
+      
+      // Check for serious category or high priority (originally serious cases)
+      if (report.category === 'serious' || report.priority === 'high') {
+        caseTypeBadge = '<span class="badge bg-danger ms-2">🔴 SERIOUS</span>';
+      } 
+      // Check for moderate category or medium priority (escalated cases)
+      else if (report.category === 'moderate' || report.priority === 'medium') {
+        caseTypeBadge = '<span class="badge bg-info ms-2">🔵 MODERATE</span>';
+      } 
+      // Handle undefined or other cases
+      else {
+        caseTypeBadge = `<span class="badge bg-secondary ms-2">⚫ ${report.category?.toUpperCase() || report.priority?.toUpperCase() || 'UNDEFINED'}</span>`;
+      }
+    }
+    
+    // For serious tab, remove timestamp
+    let timestampDisplay = '';
+    if (filter !== 'serious' || type !== 'medical') {
+      timestampDisplay = `<p class="mb-1"><strong>⏰ Time:</strong> ${formatTimestamp(getReportTimestamp(report))}</p>`;
+    }
+    
+    return `
+      <div class="report-card ${type} ${isEscalated ? 'border-warning' : ''}" onclick="focusOnMap(${report.latitude}, ${report.longitude})" data-report-id="${id}">
+        <h6 class="mb-2">${report.description} ${caseTypeBadge}</h6>
+        <p class="mb-1"><strong>📍 Address:</strong> ${report.address}</p>
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="status-badge ${statusClass}">${report.status || 'pending'}</span>
+        </div>
+        ${timestampDisplay}
+        <div class="mt-2">
+          ${filter === 'serious' && type === 'medical' && report.operator_status === 'registered' ? `
+          <button class="btn btn-sm btn-success me-2" onclick="assignToOperator('${type}', '${id}')">
+            👤 Take Case
+          </button>` : ''}
+          ${!report.assigned_driver_id ? `
+          <button class="btn btn-sm btn-outline-primary me-2" onclick="showAssignDriverModal('${type}', '${id}', ${report.latitude}, ${report.longitude})">
+            🚗 Assign Driver
+          </button>` : ''}
+          <button class="btn btn-sm btn-outline-info" onclick="showReportDetails('${id}', '${type}')">
+            👁️ Details
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  // Get assigned text for report
+  function getAssignedText(report, type) {
+    let assignedField;
+    switch(type) {
+      case 'fire':
+        assignedField = report.assigned_station_name;
+        break;
+      case 'medical':
+        assignedField = report.assigned_hospital_name;
+        break;
+      case 'police':
+        assignedField = report.assigned_station_name;
+        break;
+    }
+    
+    if (assignedField) {
+      return `<p class="mb-1"><strong>✅ Assigned to:</strong> ${assignedField}</p>`;
+    } else {
+      return `<p class="mb-1 text-warning"><strong>⚠️ Status:</strong> Unassigned</p>`;
+    }
+  }
+
+  // Get extra information for medical reports
+  function getMedicalExtraInfo(report) {
+    let extraInfo = '';
+    
+    // Operator status
+    if (report.operator_status) {
+      const operatorStatusClass = report.operator_status === 'assigned' ? 'text-success' : 'text-warning';
+      extraInfo += `<p class="mb-1"><strong>🎯 Operator Status:</strong> <span class="${operatorStatusClass}">${report.operator_status}</span></p>`;
+    }
+    
+    // Assigned operator information
+    if (report.assigned_operator_id) {
+      extraInfo += `<p class="mb-1"><strong>👤 Assigned Operator:</strong> ID ${report.assigned_operator_id}</p>`;
+    }
+    
+    // Assigned driver information
+    if (report.assigned_driver_name) {
+      extraInfo += `<p class="mb-1"><strong>🚗 Assigned Driver:</strong> ${report.assigned_driver_name}</p>`;
+    }
+    
+    // Assigned hospital information
+    if (report.assigned_hospital_name) {
+      extraInfo += `<p class="mb-1"><strong>🏥 Assigned Hospital:</strong> ${report.assigned_hospital_name}</p>`;
+    }
+    
+    return extraInfo;
+  }
+
+  // Helper function to check if a case should be escalated to serious (10 min rule)
+  function shouldEscalateToSerious(report) {
+    // Only moderate cases can be escalated (medical reports use 'category' field)
+    const isModerate = report.category === 'moderate' || report.priority === 'medium';
+    
+    if (!report || !isModerate) {
+      console.log(`❌ Escalation check for ${report?.id}: Not moderate (category: ${report?.category}, priority: ${report?.priority})`);
+      return false; // High/serious priority is already serious, low priority doesn't escalate
+    }
+    
+    // Only escalate if no driver is assigned
+    if (report.assigned_driver_id) {
+      console.log(`❌ Escalation check for ${report.id}: Driver already assigned (${report.assigned_driver_id})`);
+      return false; // Driver already assigned, no need to escalate
+    }
+    
+    const reportTime = getReportTimestamp(report);
+    console.log(`🕐 Escalation check for ${report.id}: Found timestamp:`, reportTime);
+    
+    if (reportTime) {
+      let reportDate;
+      
+      // Handle Firebase Timestamp objects
+      if (reportTime && typeof reportTime.toDate === 'function') {
+        reportDate = reportTime.toDate();
+        console.log(`   Using Firebase Timestamp.toDate(): ${reportDate}`);
+      }
+      // Handle Firebase Timestamp with seconds and nanoseconds
+      else if (reportTime && reportTime.seconds) {
+        reportDate = new Date(reportTime.seconds * 1000);
+        console.log(`   Using Firebase seconds: ${reportDate}`);
+      }
+      // Handle other timestamp formats
+      else {
+        reportDate = new Date(reportTime);
+        console.log(`   Using direct conversion: ${reportDate}`);
+      }
+      
+      if (!isNaN(reportDate.getTime())) {
+        const now = new Date();
+        const timeDiff = now - reportDate;
+        const tenMinutes = 10 * 60 * 1000; // 10 minutes in milliseconds
+        
+        const minutesElapsed = Math.floor(timeDiff/1000/60);
+        const shouldEscalate = timeDiff > tenMinutes; // Using 10 minutes for production
+        
+        console.log(`⏱️  Case ${report.id}: Created ${minutesElapsed} minutes ago`);
+        console.log(`   Current time: ${now.toLocaleTimeString()}`);
+        console.log(`   Report time: ${reportDate.toLocaleTimeString()}`);
+        console.log(`   Should escalate (10min rule): ${shouldEscalate}`);
+        
+        return shouldEscalate;
+      } else {
+        console.log(`❌ Invalid date for case ${report.id}:`, reportDate);
+      }
+    } else {
+      console.log(`❌ No timestamp found for case ${report.id}`);
+    }
+    
+    return false;
+  }
+
+  // Helper function to get timestamp from report
+  function getReportTimestamp(report) {
+    // Try different possible timestamp field names
+    const possibleFields = ['created_at', 'timestamp', 'date_created', 'createdAt', 'dateCreated'];
+    
+    for (const field of possibleFields) {
+      if (report[field]) {
+        console.log(`Found timestamp in field: ${field}`, report[field]);
+        return report[field];
+      }
+    }
+    
+    console.log('No timestamp found in report:', report);
+    return null;
+  }
+
+  // Format timestamp
+  function formatTimestamp(timestamp) {
+    if (!timestamp) {
+      console.log('No timestamp provided to formatTimestamp');
+      return 'Unknown';
+    }
+    
+    // Debug: log the timestamp structure
+    console.log('Timestamp received:', timestamp, typeof timestamp);
+    
+    let date;
+    
+    // Handle Firebase Timestamp objects
+    if (timestamp && typeof timestamp.toDate === 'function') {
+      console.log('Using Firebase Timestamp.toDate()');
+      date = timestamp.toDate();
+    }
+    // Handle Firebase Timestamp with seconds and nanoseconds
+    else if (timestamp && timestamp.seconds) {
+      console.log('Using Firebase Timestamp with seconds:', timestamp.seconds);
+      date = new Date(timestamp.seconds * 1000);
+    }
+    // Handle timestamp as string (ISO format)
+    else if (typeof timestamp === 'string') {
+      console.log('Using string timestamp:', timestamp);
+      date = new Date(timestamp);
+    }
+    // Handle timestamp as number (milliseconds)
+    else if (typeof timestamp === 'number') {
+      console.log('Using number timestamp:', timestamp);
+      date = new Date(timestamp);
+    }
+    // Handle regular Date objects
+    else if (timestamp instanceof Date) {
+      console.log('Using Date object');
+      date = timestamp;
+    }
+    else {
+      console.log('Unhandled timestamp format:', timestamp);
+      return 'Unknown Format';
+    }
+    
+    // Check if date is valid
+    if (isNaN(date.getTime())) {
+      console.log('Invalid date created from:', timestamp);
+      return 'Invalid Date';
+    }
+    
+    // Format: "Jan 15, 2025 at 2:30 PM"
+    return date.toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short', 
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
+  }
+
+  // Focus map on location
+  function focusOnMap(lat, lng) {
+    if (lat && lng) {
+      map.setView([lat, lng], 15);
+    }
+  }
+
+  // Update counts
+  function updateCounts() {
+    document.getElementById('fire-count').textContent = `🔥 Fire: ${reports.fire?.length || 0}`;
+    document.getElementById('medical-count').textContent = `🚑 Medical: ${reports.medical?.length || 0}`;
+    document.getElementById('police-count').textContent = `👮 Police: ${reports.police?.length || 0}`;
+  }
+
+  // Render reports for a specific type and filter
+  function renderReports(type, filter) {
+    const containerId = `${type}-${filter}-list`;
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    let filteredReports = reports[type] || [];
+    
+    // Apply filters
+    if (filter === 'unassigned') {
+      filteredReports = filteredReports.filter(report => {
+        // Show unassigned reports (no operator assigned yet)
+        return !report.assigned_operator_id && report.operator_status === 'registered';
+      });
+    } else if (filter === 'serious') {
+      if (type === 'medical') {
+        // For medical serious tab: Show cases that should be handled by this operator
+        const currentOperatorId = {{ request.user.id }};
+        
+        console.log(`🔥 SERIOUS TAB FILTERING: Starting with ${filteredReports.length} medical reports`);
+        
+        filteredReports = filteredReports.filter(report => {
+          console.log(`\n🔍 Checking case ${report.id}:`);
+          console.log(`   Priority: ${report.priority}`);
+          console.log(`   Category: ${report.category}`);
+          console.log(`   Operator status: ${report.operator_status}`);
+          console.log(`   Assigned operator: ${report.assigned_operator_id}`);
+          console.log(`   Assigned driver: ${report.assigned_driver_id}`);
+          
+          // First check: Only show cases that are either unassigned or assigned to current operator
+          const isUnassigned = report.operator_status === 'registered';
+          const isAssignedToMe = parseInt(report.assigned_operator_id) === parseInt(currentOperatorId);
+          
+          if (!isUnassigned && !isAssignedToMe) {
+            console.log(`🚫 Serious tab: Excluding case ${report.id} - assigned to different operator`);
+            return false;
+          }
+          
+          // Case 1: Originally serious category (immediately serious)
+          if (report.category === 'serious') {
+            console.log(`🔴 Serious tab: Including serious category case ${report.id}`);
+            return true;
+          }
+          
+          // Case 2: Originally high priority (for non-medical or old data format)
+          if (report.priority === 'high') {
+            console.log(`🔴 Serious tab: Including high priority case ${report.id}`);
+            return true;
+          }
+          
+          // Case 3: Moderate cases that have been escalated (waited >2 mins without driver for testing)
+          if (report.category === 'moderate' || report.priority === 'medium') {
+            const shouldEscalate = shouldEscalateToSerious(report);
+            console.log(`🟡 Moderate case ${report.id}: Should escalate = ${shouldEscalate}`);
+            if (shouldEscalate) {
+              console.log(`🟡 Serious tab: Including escalated moderate case ${report.id}`);
+              return true;
+            } else {
+              console.log(`⏳ Serious tab: Excluding moderate case ${report.id} - not escalated yet`);
+              return false;
+            }
+          }
+          
+          // Reject all other cases
+          console.log(`❌ Serious tab: Excluding case ${report.id} - doesn't meet serious criteria`);
+          return false;
+        });
+        
+        console.log(`🔥 SERIOUS TAB RESULT: ${filteredReports.length} cases after filtering`);
+        if (filteredReports.length > 0) {
+          console.log(`   Cases included:`, filteredReports.map(r => `${r.id}(${r.priority})`));
+        }
+      } else {
+        // For other types: serious = high priority or serious category
+        filteredReports = filteredReports.filter(report => 
+          report.priority === 'high' || report.category === 'serious'
+        );
+      }
+    } else if (filter === 'all') {
+      // Show all reports
+      filteredReports = filteredReports;
+    }
+
+    if (filteredReports.length === 0) {
+      let emptyMessage = '✅ No reports found.';
+      if (filter === 'unassigned') {
+        emptyMessage = '✅ No unassigned reports.';
+      } else if (filter === 'serious') {
+        if (type === 'medical') {
+          emptyMessage = '✅ No unassigned cases (all assigned to operators or hospitals).';
+        } else {
+          emptyMessage = '✅ No serious cases.';
+        }
+      }
+      container.innerHTML = `<div class="alert alert-info">${emptyMessage}</div>`;
+    } else {
+      container.innerHTML = filteredReports.map((report, index) => 
+        createReportCard(report, type, report.id || index, filter)
+      ).join('');
+    }
+  }
+
+  // ✅ RE-ENABLED: Firebase listeners for live data
+  console.log('� Enabling Firebase real-time listeners');
+  console.log('🚀 Script execution timestamp:', new Date().toISOString());
+  
+  // DISABLED: Firebase fire reports listener to stop infinite loop
+  console.log('🚫 Firebase fire reports listener DISABLED');
+  if (false) {
+  db.collection("fire_reports")
+    .where("operator_status", "in", ["registered", "assigned"])
+    .onSnapshot(snapshot => {
+      // try { // DISABLED
+      if (false) {
+        reports.fire = [];
+        snapshot.forEach(doc => {
+          const data = doc.data();
+          data.id = doc.id;
+          
+          // Only show if unassigned OR assigned to current operator
+          if (!data.assigned_operator_id || data.assigned_operator_id === {{ request.user.id }}) {
+            reports.fire.push(data);
+          }
+        });
+        
+        // Use debouncing to prevent excessive updates
+        debounceUpdate(() => {
+          renderReports('fire', 'unassigned');
+          renderReports('fire', 'all');
+          updateCounts();
+          
+          // Update map for active fire tab
+          if (document.querySelector('#fire-tab')?.classList.contains('active')) {
+            clearMarkers();
+            reports.fire.forEach(report => addMarker(report, 'fire'));
+          }
+        });
+      } // } catch (error) { // DISABLED
+      if (false) {
+        console.error('❌ Error processing fire reports:', error);
+      }
+    }, error => {
+      console.error('❌ Firebase fire reports listener error:', error);
+    });
+  } // End of disabled Firebase fire reports listener
+
+  
+  // DISABLED: Firebase medical reports listener to stop infinite loop
+  console.log('🚫 Firebase medical reports listener DISABLED');
+  if (false) {
+  db.collection("medical_reports")
+    .onSnapshot(snapshot => {
+      // try { // DISABLED
+      if (false) {
+        reports.medical = [];
+        const currentOperatorId = {{ request.user.id }};
+        
+        snapshot.forEach(doc => {
+          const data = doc.data();
+          data.id = doc.id;
+          
+          // Filter: Only show cases that are either:
+          // 1. operator_status = 'registered' (unassigned to any operator)
+          // 2. assigned_operator_id = current operator (assigned to this operator)
+          
+          const isRegistered = data.operator_status === 'registered';
+          const isAssignedToMe = parseInt(data.assigned_operator_id) === parseInt(currentOperatorId);
+          
+          if (isRegistered || isAssignedToMe) {
+            reports.medical.push(data);
+          }
+        });
+        
+        // Use debouncing to prevent excessive updates
+        debounceUpdate(() => {
+          renderReports('medical', 'serious');
+          renderReports('medical', 'all');
+          updateCounts();
+          
+          // Update map for active medical tab
+          if (document.querySelector('#ambulance-tab')?.classList.contains('active')) {
+            clearMarkers();
+            reports.medical.forEach(report => addMarker(report, 'medical'));
+          }
+        });
+      } // } catch (error) { // DISABLED
+      if (false) {
+        console.error('❌ Error processing medical reports:', error);
+      }
+    }, error => {
+      console.error('❌ Firebase medical reports listener error:', error);
+    });
+  } // End of disabled Firebase medical reports listener
+
+  // Initial data loading
+  debounceUpdate(() => {
+    renderReports('medical', 'serious');
+    renderReports('medical', 'all');
+    updateCounts();
+  });
+
+  /*
+  // Periodically check for cases that need escalation (every minute) - DISABLED FOR DEBUGGING
+  let escalationInterval = setInterval(() => {
+    try {
+      console.log('🔄 Running periodic escalation check...');
+      const medicalCount = reports.medical ? reports.medical.length : 0;
+      console.log(`   Current medical reports: ${medicalCount}`);
+      
+      if (medicalCount > 0) {
+        reports.medical.forEach(report => {
+          if (report.priority === 'medium') {
+            const shouldEscalate = shouldEscalateToSerious(report);
+            console.log(`   Report ${report.id}: Should escalate = ${shouldEscalate}`);
+          }
+        });
+      }
+      
+      // Use debouncing for periodic updates too
+      debounceUpdate(() => {
+        renderReports('medical', 'serious');
+        renderReports('medical', 'all');
+      }, 100);
+    } catch (error) {
+      console.error('❌ Error during escalation check:', error);
+      // If errors persist, clear the interval to prevent infinite issues
+      if (error.stack && error.stack.includes('Maximum call stack')) {
+        clearInterval(escalationInterval);
+        console.log('🛑 Escalation interval cleared due to stack overflow');
+      }
+    }
+  }, 30000); // Check every 30 seconds for testing (was 60000)
+  */
+
+  // DISABLED: Firebase police reports listener to stop infinite loop
+  console.log('🚫 Firebase police reports listener DISABLED');
+  if (false) {
+  db.collection("police_reports")
+    .where("operator_status", "in", ["registered", "assigned"])
+    .onSnapshot(snapshot => {
+      // try { // DISABLED
+      if (false) {
+        reports.police = [];
+        snapshot.forEach(doc => {
+          const data = doc.data();
+          data.id = doc.id;
+          
+          // Only show if unassigned OR assigned to current operator
+          if (!data.assigned_operator_id || data.assigned_operator_id === {{ request.user.id }}) {
+            reports.police.push(data);
+          }
+        });
+        
+        // Use debouncing to prevent excessive updates
+        debounceUpdate(() => {
+          renderReports('police', 'unassigned');
+          renderReports('police', 'all');
+          updateCounts();
+          
+          // Update map for active police tab
+          if (document.querySelector('#police-tab')?.classList.contains('active')) {
+            clearMarkers();
+            reports.police.forEach(report => addMarker(report, 'police'));
+          }
+        });
+      } // } catch (error) { // DISABLED
+      if (false) {
+        console.error('❌ Error processing police reports:', error);
+      }
+    }, error => {
+      console.error('❌ Firebase police reports listener error:', error);
+    });
+  } // End of disabled Firebase police reports listener
+
+  // Tab change handlers with error handling
+  document.querySelector('#mainTab').addEventListener('shown.bs.tab', function (e) {
+    try {
+      clearMarkers();
+      const activeTab = e.target.getAttribute('href');
+      
+      if (activeTab === '#fire-tab') {
+        reports.fire.forEach(report => addMarker(report, 'fire'));
+      } else if (activeTab === '#ambulance-tab') {
+        reports.medical.forEach(report => addMarker(report, 'medical'));
+      } else if (activeTab === '#police-tab') {
+        reports.police.forEach(report => addMarker(report, 'police'));
+      }
+    } catch (error) {
+      console.error('❌ Error in tab change handler:', error);
+    }
+  });
+
+  // Show assign driver modal
+  let currentReportData = {};
+  
+  async function showAssignDriverModal(type, reportId, latitude, longitude) {
+    currentReportData = { type, reportId, latitude, longitude };
+    
+    const modal = new bootstrap.Modal(document.getElementById('assignDriverModal'));
+    const content = document.getElementById('assignDriverContent');
+    const confirmBtn = document.getElementById('confirmAssignDriverBtn');
+    
+    content.innerHTML = `
+      <div class="text-center">
+        <div class="spinner-border"></div>
+        <p>Loading available drivers...</p>
+      </div>
+    `;
+    confirmBtn.disabled = true;
+    
+    try {
+      const response = await fetch(`/operator/get-available-drivers/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCookie('csrftoken')
+        },
+        body: JSON.stringify({
+          type: type,
+          latitude: latitude,
+          longitude: longitude
+        })
+      });
+      
+      const data = await response.json();
+      
+      if (data.success && data.drivers.length > 0) {
+        let driversHtml = '<h6 class="mb-3">Available Drivers:</h6><div class="list-group">';
+        
+        data.drivers.forEach(driver => {
+          const serviceIcon = getServiceIcon(type, driver);
+          driversHtml += `
+            <div class="list-group-item">
+              <div class="d-flex justify-content-between align-items-center">
+                <div>
+                  <input class="form-check-input me-3" type="radio" name="selectedDriver" 
+                         value="${driver.id}" data-name="${driver.first_name} ${driver.last_name}" 
+                         onclick="enableAssignDriverBtn()" />
+                  <strong>${driver.first_name} ${driver.last_name}</strong>
+                  <br>
+                  <small class="text-muted">📱 ${driver.phone_number} | 🆔 ${driver.unit_id}</small>
+                  <br>
+                  <small class="text-info">${serviceIcon} ${getServiceName(type, driver)}</small>
+                </div>
+                <div class="text-end">
+                  <span class="badge bg-primary">${driver.distance} km</span>
+                  <br>
+                  <small class="text-muted">📍 ${driver.address}</small>
+                </div>
+              </div>
+            </div>
+          `;
+        });
+        
+        driversHtml += '</div>';
+        content.innerHTML = driversHtml;
+      } else {
+        content.innerHTML = `
+          <div class="alert alert-warning">
+            <h6>⚠️ No Available Drivers</h6>
+            <p>No ${type} drivers are currently available for assignment.</p>
+          </div>
+        `;
+      }
+    } catch (error) {
+      console.error('Error loading drivers:', error);
+      content.innerHTML = `
+        <div class="alert alert-danger">
+          <h6>❌ Error</h6>
+          <p>Failed to load available drivers. Please try again.</p>
+        </div>
+      `;
+    }
+    
+    modal.show();
+  }
+
+  function getServiceIcon(type, driver) {
+    if (type === 'fire') return '🔥';
+    if (type === 'medical') return '🚑';
+    if (type === 'police') return '👮';
+    return '🚗';
+  }
+
+  function getServiceName(type, driver) {
+    if (type === 'fire' && driver.fire_station_name) {
+      return `Fire Station: ${driver.fire_station_name}`;
+    }
+    if (type === 'medical' && driver.hospital_name) {
+      return `Hospital: ${driver.hospital_name}`;
+    }
+    if (type === 'police' && driver.police_station_name) {
+      return `Police Station: ${driver.police_station_name}`;
+    }
+    return 'Emergency Driver';
+  }
+
+  function enableAssignDriverBtn() {
+    document.getElementById('confirmAssignDriverBtn').disabled = false;
+  }
+
+  async function confirmAssignDriver() {
+    const selectedRadio = document.querySelector('input[name="selectedDriver"]:checked');
+    if (!selectedRadio) return;
+    
+    const driverId = selectedRadio.value;
+    const driverName = selectedRadio.getAttribute('data-name');
+    
+    try {
+      const response = await fetch(`/operator/assign-driver/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCookie('csrftoken')
+        },
+        body: JSON.stringify({
+          type: currentReportData.type,
+          report_id: currentReportData.reportId,
+          driver_id: driverId
+        })
+      });
+      
+      const result = await response.json();
+      if (result.success) {
+        alert(`✅ Successfully assigned to ${driverName}`);
+        bootstrap.Modal.getInstance(document.getElementById('assignDriverModal')).hide();
+      } else {
+        alert(`❌ Failed to assign: ${result.error}`);
+      }
+    } catch (error) {
+      console.error('Assignment error:', error);
+      alert('❌ Failed to assign driver. Please try again.');
+    }
+  }
+
+  // Show report details
+  function showReportDetails(reportId, type) {
+    const modal = new bootstrap.Modal(document.getElementById('reportDetailsModal'));
+    const content = document.getElementById('reportDetailsContent');
+    
+    // Find the report data
+    let report = null;
+    if (type === 'fire') {
+      report = reports.fire.find(r => r.id === reportId);
+    } else if (type === 'medical') {
+      report = reports.medical.find(r => r.id === reportId);
+    } else if (type === 'police') {
+      report = reports.police.find(r => r.id === reportId);
+    }
+    
+    if (report) {
+      const serviceIcon = type === 'fire' ? '🔥' : type === 'medical' ? '🚑' : '👮';
+      
+      // Determine assignment status with proper field checking
+      let hospitalStatus = '';
+      if (report.assigned_hospital_name) {
+        hospitalStatus = `<p><strong>🏥 Hospital:</strong> ${report.assigned_hospital_name}</p>`;
+      } else if (report.assigned_hospital_id) {
+        hospitalStatus = `<p><strong>🏥 Hospital ID:</strong> ${report.assigned_hospital_id}</p>`;
+      } else {
+        hospitalStatus = '<p><strong>🏥 Hospital:</strong> <span class="text-warning">Not Assigned</span></p>';
+      }
+        
+      let driverStatus = '';
+      if (report.assigned_driver_name) {
+        driverStatus = `<p><strong>🚗 Driver:</strong> ${report.assigned_driver_name}</p>`;
+      } else if (report.assigned_driver_id) {
+        driverStatus = `<p><strong>🚗 Driver ID:</strong> ${report.assigned_driver_id}</p>`;
+      } else {
+        driverStatus = '<p><strong>🚗 Driver:</strong> <span class="text-warning">Not Assigned</span></p>';
+      }
+        
+      let operatorStatus = '';
+      if (report.assigned_operator_id) {
+        operatorStatus = `<p><strong>👤 Operator ID:</strong> ${report.assigned_operator_id}</p>`;
+      } else {
+        operatorStatus = '<p><strong>👤 Operator:</strong> <span class="text-warning">Not Assigned</span></p>';
+      }
+      
+      content.innerHTML = `
+        <div class="row">
+          <div class="col-md-6">
+            <h6>${serviceIcon} ${type.charAt(0).toUpperCase() + type.slice(1)} Report</h6>
+            <p><strong>📝 Description:</strong> ${report.description}</p>
+            <p><strong>📍 Address:</strong> ${report.address}</p>
+            <p><strong>🕐 Time:</strong> ${formatTimestamp(getReportTimestamp(report))}</p>
+            <p><strong>📊 Status:</strong> <span class="badge bg-secondary">${report.status || 'pending'}</span></p>
+            
+            <hr>
+            <h6>  Assignment Status</h6>
+            ${operatorStatus}
+            ${driverStatus}
+            ${hospitalStatus}
+          </div>
+          <div class="col-md-6">
+            ${report.submitted_by_name ? `<p><strong>👤 Submitted by:</strong> ${report.submitted_by_name}</p>` : ''}
+            ${report.phone_number ? `<p><strong>📱 Phone:</strong> ${report.phone_number}</p>` : ''}
+            ${report.additional_info ? `<p><strong>ℹ️ Additional Info:</strong> ${report.additional_info}</p>` : ''}
+            
+            <div class="mt-3">
+              <a href="https://www.google.com/maps/search/?api=1&query=${report.latitude},${report.longitude}" 
+                 target="_blank" class="btn btn-sm btn-outline-primary">
+                🗺️ View on Google Maps
+              </a>
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      content.innerHTML = `<div class="alert alert-danger">Report not found.</div>`;
+    }
+    
+    modal.show();
+  }
+
+  // Update operator status
+  // Assign case to current operator
+  function assignToOperator(type, reportId) {
+    if (confirm('Are you sure you want to take this case? Once assigned, other operators will not see it in their dashboard.')) {
+      const currentOperatorId = {{ request.user.id }};
+      console.log(`🚀 Assigning case ${reportId} to operator ${currentOperatorId} (type: ${typeof currentOperatorId})`);
+      
+      // Update Firebase
+      const collection = type === 'medical' ? 'medical_reports' : type === 'fire' ? 'fire_reports' : 'police_reports';
+      
+      const updateData = {
+        operator_status: 'assigned',
+        assigned_operator_id: parseInt(currentOperatorId), // Ensure it's a number
+        assigned_at: firebase.firestore.FieldValue.serverTimestamp()
+      };
+      
+      console.log('📝 Updating Firebase with:', updateData);
+      
+      db.collection(collection).doc(reportId).update(updateData).then(() => {
+        console.log(`✅ Firebase updated successfully for case ${reportId}`);
+        console.log(`   - operator_status: 'assigned'`);
+        console.log(`   - assigned_operator_id: ${parseInt(currentOperatorId)}`);
+        
+        // Also update Django backend
+        updateOperatorStatusBackend(reportId, type, 'assigned', currentOperatorId);
+        
+        // Show success message
+        alert('Case assigned successfully! This case should remain visible in your dashboard.');
+        
+      }).catch((error) => {
+        console.error('Error assigning case:', error);
+        alert('Error assigning case. Please try again.');
+      });
+    }
+  }
+
+  // Update operator status in Django backend
+  function updateOperatorStatusBackend(reportId, type, status, operatorId) {
+    fetch('/api/users/emergency/update-operator-status/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken')
+      },
+      body: JSON.stringify({
+        report_id: reportId,
+        report_type: type,
+        operator_status: status,
+        assigned_operator_id: operatorId
+      })
+    }).then(response => response.json())
+    .then(data => {
+      if (data.success) {
+        console.log('Django backend updated successfully');
+      } else {
+        console.error('Django backend update failed:', data.message);
+      }
+    }).catch(error => {
+      console.error('Error updating Django backend:', error);
+    });
+  }
+
+  function updateOperatorStatus(reportId, type) {
+    alert('Feature not implemented yet');
+  }
+
+  // Get CSRF token
+  function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+      const cookies = document.cookie.split(';');
+      for (let i = 0; i < cookies.length; i++) {
+        const cookie = cookies[i].trim();
+        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+          cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+          break;
+        }
+      }
+    }
+    return cookieValue;
+  }
+
+  // Initialize Leaflet Map function
+  // Note: map variable already declared at line 257
+  // Note: markers variable already declared at line 269
+
+  function initMap() {
+    // Check if map container exists
+    const mapContainer = document.getElementById('map');
+    if (!mapContainer) {
+      console.error('❌ Map container element not found! This could cause reload.');
+      return;
+    }
+    
+    console.log('✅ Map container found, initializing map...');
+    
+    // Initialize map centered on Dhaka, Bangladesh
+    map = L.map('map').setView([23.8103, 90.4125], 12);
+
+    // Add OpenStreetMap tiles
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+
+    console.log('📍 Map initialized successfully');
+  }
+
+  function addMarker(report, type) {
+    if (!map || !report.latitude || !report.longitude) return;
+
+    let color = 'blue';
+    let icon = '📍';
+    
+    if (type === 'fire') {
+      color = 'red';
+      icon = '🔥';
+    } else if (type === 'medical') {
+      color = 'green'; 
+      icon = '🚑';
+    } else if (type === 'police') {
+      color = 'blue';
+      icon = '👮';
+    }
+
+    const marker = L.marker([report.latitude, report.longitude])
+      .addTo(map)
+      .bindPopup(`
+        <strong>${icon} ${type.charAt(0).toUpperCase() + type.slice(1)} Report</strong><br>
+        <strong>Description:</strong> ${report.description}<br>
+        <strong>Address:</strong> ${report.address}<br>
+        <strong>Status:</strong> ${report.status || 'pending'}
+      `);
+
+    markers.push(marker);
+  }
+
+  function clearMarkers() {
+    markers.forEach(marker => map.removeLayer(marker));
+    markers = [];
+  }
+
+  // Initialize map when page loads
+  document.addEventListener('DOMContentLoaded', function() {
+    console.log('🎯 DOMContentLoaded event fired at:', new Date().toISOString());
+    try {
+      initMap();
+      console.log('✅ Map initialization completed successfully');
+    } catch (error) {
+      console.error('❌ Error during map initialization:', error);
+      console.error('   This error might cause page reload');
+    }
+  });
+
+// ✅ Script execution completed
+console.log('✅ Script completed successfully at:', new Date().toISOString());
+console.log('🔍 Check if this timestamp repeats - if yes, there is an infinite reload');
+
+// CRITICAL: Check if page keeps reloading - RESET FOR TESTING
+sessionStorage.setItem('reloadCount', '1'); // Reset counter
+let reloadCount = 1;
+console.log(`✅ PAGE LOAD COUNT RESET: ${reloadCount} (Manual refresh tracking disabled)`);
+
+// Check for reload causes
+if (reloadCount > 3) {
+  console.error('🛑 MULTIPLE RELOADS DETECTED! Disabling problematic features');
+  // Don't execute the rest of the problematic code
+} else {
+
+// Enhanced debugging for reload detection
+window.addEventListener('beforeunload', function(e) {
+  console.log('⚠️ Page is about to unload/reload at:', new Date().toISOString());
+  console.log('   Unload reason captured');
+});
+
+window.addEventListener('unload', function(e) {
+  console.log('🔄 Page unloaded at:', new Date().toISOString());
+});
+
+// Track any potential error-based reloads
+window.addEventListener('error', function(e) {
+  console.error('🚨 Global JavaScript error detected:', e.error);
+  console.error('   Error message:', e.message);
+  console.error('   File:', e.filename, 'Line:', e.lineno);
+  console.log('❌ This error might be causing reloads');
+});
+
+console.log('🔍 Reload detection listeners installed');
+
+} // End of else block (reloadCount <= 3)
+
+} // End of reloadCount check
+
+} catch (scriptError) {
+  console.error('❌ Critical script error:', scriptError);
+  console.error('❌ Dashboard initialization failed');
+  // Don't show alert as it might cause more issues
+}
+
+</script>
+{% endblock %}

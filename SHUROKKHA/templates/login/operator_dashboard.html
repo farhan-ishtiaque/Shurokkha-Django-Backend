@@ -3,15 +3,110 @@
 {% block title %}Operator Dashboard{% endblock %}
 
 {% block content %}
+<!-- Navbar -->
+<nav class="navbar navbar-expand-lg" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0;">
+    <a class="navbar-brand text-white fw-bold" href="#">🚨 SHUROKKHA </a>
+    <div class="navbar-nav ms-auto">
+      <button class="btn btn-outline-light btn-sm me-2" onclick="refreshData()" title="Refresh Data">
+        🔄 Refresh
+      </button>
+      <span class="navbar-text text-white me-3">👤 Operator: {{ request.user.username }}</span>
+      <a href="{% url 'login' %}" class="btn btn-outline-light btn-sm">Logout</a>
+    </div>
+  </div>
+</nav>
+
+<!-- Firebase CDN -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+
+<!-- Bootstrap and Leaflet CSS/JS -->
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
 
 <style>
+  /* Override base container styles for full-screen dashboard */
+  .container {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  
+  /* Custom Toast Notification System */
+  .toast-container {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 9999;
+  }
+  
+  .custom-toast {
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    margin-bottom: 10px;
+    padding: 16px 20px;
+    min-width: 300px;
+    max-width: 400px;
+    border-left: 4px solid;
+    opacity: 0;
+    transform: translateX(100%);
+    transition: all 0.3s ease;
+  }
+  
+  .custom-toast.show {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  
+  .custom-toast.success {
+    border-left-color: #28a745;
+  }
+  
+  .custom-toast.error {
+    border-left-color: #dc3545;
+  }
+  
+  .custom-toast.warning {
+    border-left-color: #ffc107;
+  }
+  
+  .custom-toast.info {
+    border-left-color: #17a2b8;
+  }
+  
+  .toast-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: bold;
+    margin-bottom: 8px;
+  }
+  
+  .toast-close {
+    background: none;
+    border: none;
+    font-size: 20px;
+    cursor: pointer;
+    color: #666;
+    padding: 0;
+    margin-left: 10px;
+  }
+  
+  .toast-body {
+    color: #333;
+    line-height: 1.4;
+  }
+  
   .dashboard-container {
     display: flex;
-    height: 100vh;
+    height: calc(100vh - 60px); /* Subtract navbar height */
   }
   .left-panel {
     width: 40%;
@@ -28,13 +123,70 @@
     width: 100%;
     height: 100%;
   }
+  .report-card {
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 15px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+  }
+  .report-card:hover {
+    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    transform: translateY(-2px);
+  }
+  .report-card.fire { border-left: 5px solid #dc3545; }
+  .report-card.medical { border-left: 5px solid #198754; }
+  .report-card.police { border-left: 5px solid #0d6efd; }
+  .status-badge {
+    padding: 4px 8px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: bold;
+  }
+  .status-pending { background-color: #ffc107; color: #000; }
+  .status-assigned { background-color: #17a2b8; color: white; }
+  .status-completed { background-color: #28a745; color: white; }
+  .priority-high { background-color: #dc3545; color: white; }
+  .priority-medium { background-color: #ffc107; color: #000; }
+  .priority-low { background-color: #6c757d; color: white; }
+  .report-card.border-danger {
+    border: 2px solid #dc3545 !important;
+    box-shadow: 0 0 10px rgba(220, 53, 69, 0.3);
+  }
+  .report-card.border-warning {
+    border: 2px solid #ffc107 !important;
+    background: linear-gradient(135deg, #fff3cd 0%, #ffffff 100%);
+    animation: pulse-warning 2s infinite;
+  }
+  
+  @keyframes pulse-warning {
+    0% { box-shadow: 0 2px 4px rgba(255, 193, 7, 0.3); }
+    50% { box-shadow: 0 4px 12px rgba(255, 193, 7, 0.6); }
+    100% { box-shadow: 0 2px 4px rgba(255, 193, 7, 0.3); }
+  }
+  .loading-spinner {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 200px;
+  }
 </style>
+
+<!-- Toast Notification Container -->
+<div class="toast-container" id="toast-container"></div>
 
 <div class="dashboard-container">
 
   <!-- Left Panel -->
   <div class="left-panel">
     <h4 class="mb-3 text-primary fw-bold">🚨 Operator Dashboard</h4>
+    <div class="mb-3">
+      <span class="badge bg-danger me-2" id="fire-count">🔥 Fire: 0</span>
+      <span class="badge bg-success me-2" id="medical-count">🚑 Medical: 0</span>
+      <span class="badge bg-primary" id="police-count">👮 Police: 0</span>
+    </div>
 
     <!-- Main Tabs -->
     <ul class="nav nav-tabs" id="mainTab" role="tablist">
@@ -45,121 +197,52 @@
 
     <div class="tab-content pt-3">
       
-      <!-- 🔥 Fire -->
+      <!-- � Fire Tab -->
       <div class="tab-pane fade show active" id="fire-tab">
         <ul class="nav nav-pills mb-2">
-          <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#fire-unverified">❗ Unverified</a></li>
+          <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#fire-unassigned">❗Unverified</a></li>
           <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#fire-all">📋 All Cases</a></li>
         </ul>
         <div class="tab-content">
-          <!-- FIRE UNVERIFIED -->
-          <div class="tab-pane fade show active" id="fire-unverified">
-            {% for report in unverified_reports %}
-            <div class="card mb-3">
-              <div class="card-body">
-                <h5>{{ report.description }}</h5>
-                <p><strong>Location:</strong> {{ report.location.address }}<br>
-                  <a href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}" 
-                     target="_blank" class="btn btn-sm btn-outline-primary ms-2">
-                    📍 View on Map
-                  </a>
-                </p>
-                <p><strong>Status:</strong> {{ report.status|title }}</p>
-                <form method="post" action="{% url 'verify_fire_report' %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="report_id" value="{{ report.id }}">
-                  {% if report.assigned_operator == request.user %}
-  <span class="badge bg-success">✅ Assigned to You</span>
-{% elif report.operator_status == 'registered' %}
-  <form method="post" action="{% url 'verify_fire_report' %}">
-    {% csrf_token %}
-    <input type="hidden" name="report_id" value="{{ report.id }}">
-    <button type="submit" class="btn btn-outline-warning">📝 Mark as Assigned</button>
-  </form>
-{% else %}
-  <span class="badge bg-secondary">Assigned to Someone Else</span>
-{% endif %}
-
-                </form>
-                <form method="post" action="{% url 'assign_fire_report' report.id %}">
-  {% csrf_token %}
-  <button type="submit" class="btn btn-sm btn-danger">🔥 Assign Nearest Driver</button>
-</form>
-
-              </div>
-            </div>
-            {% empty %}
-              <div class="alert alert-success">No unverified fire reports.</div>
-            {% endfor %}
+          <div class="tab-pane fade show active" id="fire-unassigned">
+            <div id="fire-unassigned-list"></div>
           </div>
-
-          <!-- FIRE ALL -->
           <div class="tab-pane fade" id="fire-all">
-            {% for report in all_reports %}
-            <div class="card mb-3">
-              <div class="card-body">
-                <h5>{{ report.description }}</h5>
-                <p><strong>Location:</strong> {{ report.location.address }}</p>
-                <p><strong>Status:</strong> {{ report.status|title }}</p>
-                <p><strong>Assigned To:</strong> {{ report.assigned_station.name|default:"Not Assigned" }}</p>
-              </div>
-            </div>
-            {% empty %}
-              <div class="alert alert-info">No fire reports found.</div>
-            {% endfor %}
+            <div id="fire-all-list"></div>
           </div>
         </div>
       </div>
 
-      <!-- 🚑 Ambulance -->
+      <!-- 🚑 Ambulance Tab -->
       <div class="tab-pane fade" id="ambulance-tab">
         <ul class="nav nav-pills mb-2">
-          <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#ambulance-serious">🚨 Serious</a></li>
+          <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#ambulance-serious">🚨 Urgent cases</a></li>
           <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#ambulance-all">📋 All Cases</a></li>
         </ul>
         <div class="tab-content">
           <div class="tab-pane fade show active" id="ambulance-serious">
-            {% for report in medical_serious %}
-              <div class="card mb-2 p-2">
-                <strong>{{ report.description }}</strong><br>
-                {{ report.location.address }}<br>
-                <small>Status: {{ report.status }}</small><br>
-                <form method="post" action="{% url 'mark_report_assigned2' %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="report_id" value="{{ report.id }}">
-                  {% if report.operator_status == 'registered' %}
-                    <button type="submit" class="btn btn-sm btn-outline-warning mt-1">📝 Mark as Assigned</button>
-                  {% else %}
-                    <span class="badge bg-success">✅ Assigned</span>
-                  {% endif %}
-                </form>
-                <form method="post" action="{% url 'assign_medical_report' report.id %}">
-  {% csrf_token %}
-  <button type="submit" class="btn btn-sm btn-outline-success mt-1">🚑 Assign Nearest Driver</button>
-</form>
-
-              </div>
-            {% empty %}
-              <p class="text-muted">✅ No serious cases.</p>
-            {% endfor %}
+            <div id="medical-serious-list"></div>
           </div>
           <div class="tab-pane fade" id="ambulance-all">
-            {% for report in medical_all %}
-              <div class="card mb-2 p-2">
-                <strong>{{ report.description }}</strong><br>
-                {{ report.location.address }}<br>
-                <small>Status: {{ report.status }}</small>
-              </div>
-            {% empty %}
-              <p class="text-muted">No medical reports found.</p>
-            {% endfor %}
+            <div id="medical-all-list"></div>
           </div>
         </div>
       </div>
 
-      <!-- 👮 Police -->
+      <!-- 👮 Police Tab -->
       <div class="tab-pane fade" id="police-tab">
-        <p class="text-muted">🚧 Police logic will be added soon.</p>
+        <ul class="nav nav-pills mb-2">
+          <li class="nav-item"><a class="nav-link active" data-bs-toggle="pill" href="#police-unassigned">❗ Unverified</a></li>
+          <li class="nav-item"><a class="nav-link" data-bs-toggle="pill" href="#police-all">📋 All Cases</a></li>
+        </ul>
+        <div class="tab-content">
+          <div class="tab-pane fade show active" id="police-unassigned">
+            <div id="police-unassigned-list"></div>
+          </div>
+          <div class="tab-pane fade" id="police-all">
+            <div id="police-all-list"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -171,11 +254,1273 @@
 </div>
 
 <script>
-  document.addEventListener("DOMContentLoaded", function () {
-    const map = L.map('map').setView([23.685, 90.3563], 7);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: 'Map © OpenStreetMap contributors'
-    }).addTo(map);
+// 🔥 OPERATOR DASHBOARD - Following Original Design
+console.log('🚀 Starting operator dashboard with original styling...');
+
+// Firebase Configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyCAjy_k2A_av7SDX2s40j5LDDHo9C23A0U",
+  authDomain: "shurokkha-d4430.firebaseapp.com",
+  projectId: "shurokkha-d4430",
+  storageBucket: "shurokkha-d4430.appspot.com",
+  messagingSenderId: "45306577645",
+  appId: "1:45306577645:web:32ec70dd09f294073ec2e4"
+};
+
+// Initialize Firebase (with safety check)
+let db = null;
+if (typeof firebase !== 'undefined') {
+  if (!firebase.apps.length) {
+    firebase.initializeApp(firebaseConfig);
+  }
+  db = firebase.firestore();
+  console.log('✅ Firebase initialized successfully');
+} else {
+  console.log('⚠️ Firebase not loaded, using test data only');
+}
+
+// 🎉 Custom Toast Notification System
+function showToast(message, type = 'info', duration = 4000) {
+  const container = document.getElementById('toast-container');
+  const toastId = 'toast-' + Date.now();
+  
+  // Create toast element
+  const toast = document.createElement('div');
+  toast.className = `custom-toast ${type}`;
+  toast.id = toastId;
+  
+  // Toast icons based on type
+  const icons = {
+    success: '✅',
+    error: '❌',
+    warning: '⚠️',
+    info: '💬'
+  };
+  
+  // Toast titles based on type
+  const titles = {
+    success: 'Success',
+    error: 'Error',
+    warning: 'Warning',
+    info: 'Information'
+  };
+  
+  toast.innerHTML = `
+    <div class="toast-header">
+      <span>${icons[type]} ${titles[type]}</span>
+      <button class="toast-close" onclick="hideToast('${toastId}')">&times;</button>
+    </div>
+    <div class="toast-body">${message}</div>
+  `;
+  
+  // Add to container
+  container.appendChild(toast);
+  
+  // Show toast with animation
+  setTimeout(() => {
+    toast.classList.add('show');
+  }, 100);
+  
+  // Auto hide after duration
+  setTimeout(() => {
+    hideToast(toastId);
+  }, duration);
+}
+
+// Disable browser notifications to prevent "127.0.0.1:8000" popup
+if ('Notification' in window && Notification.permission === 'default') {
+  // Override notification requests to always deny
+  const originalRequestPermission = Notification.requestPermission;
+  Notification.requestPermission = function() {
+    console.log('🚫 Browser notification request blocked - using custom toasts instead');
+    return Promise.resolve('denied');
+  };
+}
+
+// Override any potential notification creation
+if ('Notification' in window) {
+  const OriginalNotification = window.Notification;
+  window.Notification = function(title, options) {
+    console.log('🚫 Browser notification blocked, using custom toast instead');
+    showInfo(title || 'Notification', 4000);
+    return { close: () => {} }; // Return dummy notification object
+  };
+  
+  // Copy static methods
+  window.Notification.requestPermission = () => Promise.resolve('denied');
+  window.Notification.permission = 'denied';
+}
+
+function hideToast(toastId) {
+  const toast = document.getElementById(toastId);
+  if (toast) {
+    toast.classList.remove('show');
+    setTimeout(() => {
+      if (toast.parentNode) {
+        toast.parentNode.removeChild(toast);
+      }
+    }, 300);
+  }
+}
+
+// Convenience functions for different types
+function showSuccess(message, duration = 4000) {
+  showToast(message, 'success', duration);
+}
+
+function showError(message, duration = 5000) {
+  showToast(message, 'error', duration);
+}
+
+function showWarning(message, duration = 4500) {
+  showToast(message, 'warning', duration);
+}
+
+function showInfo(message, duration = 4000) {
+  showToast(message, 'info', duration);
+}
+
+// Global variables
+let map;
+let markers = [];
+let reports = {
+  fire: [],
+  medical: [],
+  police: []
+};
+
+// Initialize Leaflet Map
+function initMap() {
+  console.log('🗺️ Initializing map...');
+  const mapContainer = document.getElementById('map');
+  
+  if (!mapContainer) {
+    console.error('❌ Map container not found!');
+    return;
+  }
+
+  map = L.map('map').setView([23.8103, 90.4125], 12); // Dhaka coordinates
+  
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors'
+  }).addTo(map);
+  
+  console.log('✅ Map initialized successfully');
+}
+
+// Clear markers from map
+function clearMarkers() {
+  if (map && markers.length > 0) {
+    markers.forEach(marker => map.removeLayer(marker));
+    markers = [];
+  }
+}
+
+// Add marker to map
+function addMarker(report, type) {
+  if (!map || !report.latitude || !report.longitude) return;
+  
+  const icon = type === 'fire' ? '🔥' : type === 'medical' ? '🚑' : '�';
+  
+  const marker = L.marker([report.latitude, report.longitude]).addTo(map)
+    .bindPopup(`
+      <strong>${icon} ${report.description}</strong><br>
+      <strong>Address:</strong> ${report.address || report.location}<br>
+      <strong>Status:</strong> ${report.status || 'pending'}
+    `);
+  markers.push(marker);
+}
+
+// Create report card HTML (following original design)
+function createReportCard(report, type, id, filter = 'all') {
+  const statusClass = `status-${report.status || 'pending'}`;
+  const icon = type === 'fire' ? '🔥' : type === 'medical' ? '🚑' : '👮';
+  
+  // Check if this case has been escalated (for medical reports)
+  const isEscalated = type === 'medical' ? shouldEscalateToSerious(report) : false;
+  
+  // Determine case type badge for medical serious cases
+  let caseTypeBadge = '';
+  if (filter === 'serious' && type === 'medical') {
+    console.log(`Case ${report.id}: category="${report.category}", priority="${report.priority}", isEscalated=${isEscalated}`);
+    
+    // Check for serious category or high priority (originally serious cases)
+    if (report.category === 'serious' || report.priority === 'high') {
+      caseTypeBadge = '<span class="badge bg-danger ms-2">🔴 SERIOUS</span>';
+    }
+    // Check for moderate category or medium priority (including escalated cases)
+    else if (report.category === 'moderate' || report.priority === 'medium') {
+      caseTypeBadge = '<span class="badge bg-warning ms-2">� MODERATE</span>';
+    }
+  }
+  
+  return `
+    <div class="report-card ${type} ${isEscalated ? 'border-warning' : ''}" onclick="focusOnMap(${report.latitude}, ${report.longitude})" data-report-id="${id}">
+      <h6 class="mb-2">${icon} ${report.description}${caseTypeBadge}</h6>
+      <p class="mb-1"><strong>📍 Address:</strong> ${report.address || report.location}</p>
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="status-badge ${statusClass}">${report.status || 'pending'}</span>
+      </div>
+      <p class="mb-1"><strong>⏰ Time:</strong> ${formatTimestamp(report.timestamp)}</p>
+      ${report.category ? `<p class="mb-1"><strong>📋 Category:</strong> ${report.category}</p>` : ''}
+      ${report.priority ? `<p class="mb-1"><strong>🚨 Priority:</strong> ${report.priority}</p>` : ''}
+      ${type === 'fire' && report.rating !== undefined ? `<p class="mb-1"><strong>⭐ Rating:</strong> <span class="${report.rating < 0 ? 'text-danger' : report.rating > 0 ? 'text-success' : 'text-muted'}">${report.rating}</span></p>` : ''}
+      ${report.assigned_station_name ? `<p class="mb-1"><strong>🏢 Assigned Station:</strong> ${report.assigned_station_name}</p>` : ''}
+      ${report.assigned_driver_name ? `<p class="mb-1"><strong>🚗 Assigned Driver:</strong> ${report.assigned_driver_name}</p>` : ''}
+      <div class="mt-2">
+        ${!report.assigned_operator_id ? `
+          <button class="btn btn-sm btn-success me-2" onclick="assignToOperator('${type}', '${id}')">
+            👤 Take Case
+          </button>
+        ` : `
+          <span class="badge bg-success">✅ Assigned</span>
+        `}
+        ${filter !== 'unassigned' && type === 'fire' && !report.assigned_station_id ? `
+          <button class="btn btn-sm btn-outline-warning me-2" onclick="assignNearestStation('${id}', ${report.latitude}, ${report.longitude})">
+            🏢 Assign Station
+          </button>
+        ` : filter !== 'unassigned' && type === 'medical' && !report.assigned_driver_name && report.latitude && report.longitude ? `
+          <button class="btn btn-sm btn-outline-success me-2" onclick="assignNearestMedicalDriver('${id}', ${report.latitude}, ${report.longitude})">
+            🚑 Assign Driver
+          </button>
+        ` : filter !== 'unassigned' && (type === 'police') && !report.assigned_driver_name ? `
+          <button class="btn btn-sm btn-outline-primary me-2" onclick="showAssignDriverModal('${type}', '${id}')">
+            🚗 Assign Driver
+          </button>
+        ` : ''}
+        <button class="btn btn-sm btn-outline-info" onclick="showReportDetails('${id}', '${type}')">
+          👁️ Details
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+// Format timestamp
+function formatTimestamp(timestamp) {
+  if (!timestamp) return 'Unknown';
+  
+  let date;
+  if (timestamp && typeof timestamp.toDate === 'function') {
+    date = timestamp.toDate();
+  } else if (timestamp && timestamp.seconds) {
+    date = new Date(timestamp.seconds * 1000);
+  } else {
+    date = new Date(timestamp);
+  }
+  
+  if (isNaN(date.getTime())) return 'Invalid Date';
+  
+  return date.toLocaleString('en-US', {
+    year: 'numeric',
+    month: 'short', 
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
   });
+}
+
+// Focus map on location
+function focusOnMap(lat, lng) {
+  if (lat && lng && map) {
+    map.setView([lat, lng], 15);
+  }
+}
+
+// Update counts
+function updateCounts() {
+  const fireTotal = reports.fire?.length || 0;
+  const medicalTotal = reports.medical?.length || 0;
+  const policeTotal = reports.police?.length || 0;
+  
+  document.getElementById('fire-count').textContent = `🔥 Fire: ${fireTotal}`;
+  document.getElementById('medical-count').textContent = `🚑 Medical: ${medicalTotal}`;
+  document.getElementById('police-count').textContent = `👮 Police: ${policeTotal}`;
+  
+  console.log(`📊 Updated counts - Fire: ${fireTotal}, Medical: ${medicalTotal}, Police: ${policeTotal}`);
+}
+
+// Helper function to check if a case should be escalated to serious (10 min rule)
+function shouldEscalateToSerious(report) {
+  // Only moderate cases can be escalated (check multiple possible field names)
+  const isModerate = 
+    report.category === 'moderate' || report.category === 'Moderate' ||
+    report.priority === 'medium' || report.priority === 'Medium' ||
+    report.severity === 'moderate' || report.severity === 'Moderate' ||
+    report.severity === 'medium' || report.severity === 'Medium';
+  
+  if (!report || !isModerate) {
+    console.log(`❌ Escalation check for ${report?.id}: Not moderate (category: ${report?.category}, priority: ${report?.priority}, severity: ${report?.severity})`);
+    return false; // High/serious priority is already serious, low priority doesn't escalate
+  }
+  
+  // Only escalate if no driver is assigned
+  if (report.assigned_driver_id) {
+    console.log(`❌ Escalation check for ${report.id}: Driver already assigned (${report.assigned_driver_id})`);
+    return false; // Driver already assigned, no need to escalate
+  }
+  
+  console.log(`🔍 Escalation check for ${report.id}: Moderate case without driver - checking time...`);
+  
+  const reportTime = getReportTimestamp(report);
+  console.log(`🕐 Escalation check for ${report.id}: Found timestamp:`, reportTime);
+  
+  if (reportTime) {
+    let reportDate;
+    
+    // Handle Firebase Timestamp objects
+    if (reportTime && typeof reportTime.toDate === 'function') {
+      reportDate = reportTime.toDate();
+      console.log(`   Using Firebase Timestamp.toDate(): ${reportDate}`);
+    }
+    // Handle Firebase Timestamp with seconds and nanoseconds
+    else if (reportTime && reportTime.seconds) {
+      reportDate = new Date(reportTime.seconds * 1000);
+      console.log(`   Using Firebase seconds: ${reportDate}`);
+    }
+    // Handle other timestamp formats
+    else {
+      reportDate = new Date(reportTime);
+      console.log(`   Using direct conversion: ${reportDate}`);
+    }
+    
+    if (!isNaN(reportDate.getTime())) {
+      const now = new Date();
+      const timeDiff = now - reportDate;
+      const tenMinutes = 10 * 60 * 1000; // 10 minutes in milliseconds
+      
+      const minutesElapsed = Math.floor(timeDiff/1000/60);
+      const shouldEscalate = timeDiff > tenMinutes; // Using 10 minutes for production
+      
+      console.log(`⏱️  Case ${report.id}: Created ${minutesElapsed} minutes ago`);
+      console.log(`   Current time: ${now.toLocaleTimeString()}`);
+      console.log(`   Report time: ${reportDate.toLocaleTimeString()}`);
+      console.log(`   Should escalate (10min rule): ${shouldEscalate}`);
+      
+      return shouldEscalate;
+    } else {
+      console.log(`❌ Invalid date for case ${report.id}:`, reportDate);
+    }
+  } else {
+    console.log(`❌ No timestamp found for case ${report.id}`);
+  }
+  
+  return false;
+}
+
+// Helper function to extract timestamp from different formats
+function getReportTimestamp(report) {
+  return report.timestamp || report.created_at || report.time || null;
+}
+
+// Render reports for a specific type and filter
+function renderReports(type, filter) {
+  const containerId = `${type}-${filter}-list`;
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  let filteredReports = reports[type] || [];
+  
+  // Get current operator ID
+  const currentOperatorId = '{{ request.user.id }}';
+  
+  // FIRST: Filter out completed and fraud cases from ALL filters
+  filteredReports = filteredReports.filter(report => {
+    const status = (report.status || '').toLowerCase();
+    const operatorStatus = (report.operator_status || '').toLowerCase();
+    
+    // Exclude completed, fraud, resolved, closed cases
+    if (status === 'completed' || status === 'fraud' || status === 'resolved' || status === 'closed') {
+      return false;
+    }
+    if (operatorStatus === 'completed' || operatorStatus === 'fraud' || operatorStatus === 'resolved') {
+      return false;
+    }
+    
+    return true;
+  });
+  
+  // THEN: Apply specific filters
+  if (filter === 'unassigned') {
+    if (type === 'fire') {
+      // For fire reports: unassigned means negative rating AND not assigned to any operator
+      filteredReports = filteredReports.filter(report => 
+        (report.rating && (report.rating < 0 || report.rating === 'negative')) &&
+        (!report.assigned_operator_id || report.operator_status === 'registered')
+      );
+    } else {
+      // For medical and police: only show truly unassigned reports (no operator assigned)
+      filteredReports = filteredReports.filter(report => 
+        !report.assigned_operator_id && 
+        (!report.operator_status || report.operator_status === 'registered')
+      );
+    }
+  } else if (filter === 'serious') {
+    if (type === 'medical') {
+      console.log(`🚨 Filtering medical reports for serious cases. Total reports: ${filteredReports.length}`);
+      
+      filteredReports = filteredReports.filter(report => {
+        // Check if this case has been escalated
+        const isEscalated = shouldEscalateToSerious(report);
+        
+        // Original serious cases OR escalated moderate cases
+        // Check multiple possible field names for serious cases
+        const isOriginallySerious = 
+          report.category === 'serious' || report.category === 'Serious' ||
+          report.priority === 'high' || report.priority === 'High' ||
+          report.severity === 'serious' || report.severity === 'Serious' ||
+          report.severity === 'high' || report.severity === 'High' ||
+          report.urgency === 'high' || report.urgency === 'High';
+          
+        const isEscalatedModerate = isEscalated && (
+          report.category === 'moderate' || report.category === 'Moderate' ||
+          report.priority === 'medium' || report.priority === 'Medium' ||
+          report.severity === 'moderate' || report.severity === 'Moderate' ||
+          report.severity === 'medium' || report.severity === 'Medium'
+        );
+        
+        console.log(`🚨 Serious filter check for ${report.id}:`, {
+          category: report.category,
+          priority: report.priority,
+          severity: report.severity,
+          urgency: report.urgency,
+          isOriginallySerious,
+          isEscalated,
+          isEscalatedModerate,
+          shouldShow: isOriginallySerious || isEscalatedModerate
+        });
+        
+        // Show if it's serious/escalated AND either unassigned OR assigned to current operator
+        const isSerious = isOriginallySerious || isEscalatedModerate;
+        const canView = !report.assigned_operator_id || report.assigned_operator_id === currentOperatorId;
+        
+        return isSerious && canView;
+      });
+      
+      console.log(`🚨 After serious filter: ${filteredReports.length} reports match`);
+    }
+  } else if (filter === 'all') {
+    // Show only unassigned cases OR cases assigned to current operator
+    // For medical cases, also consider driver assignment
+    if (type === 'medical') {
+      console.log(`🏥 Filtering medical reports for 'all' cases. Total reports: ${filteredReports.length}`);
+      
+      filteredReports = filteredReports.filter(report => {
+        // Check if this is a serious case (original or escalated)
+        const isEscalated = shouldEscalateToSerious(report);
+        const isOriginallySerious = 
+          report.category === 'serious' || report.category === 'Serious' ||
+          report.priority === 'high' || report.priority === 'High' ||
+          report.severity === 'serious' || report.severity === 'Serious' ||
+          report.severity === 'high' || report.severity === 'High' ||
+          report.urgency === 'high' || report.urgency === 'High';
+        const isSeriousCase = isOriginallySerious || isEscalated;
+        
+        // For medical: show if no operator assigned, OR assigned to current operator, OR it's a serious case
+        const hasNoOperator = !report.assigned_operator_id;
+        const assignedToCurrentOperator = report.assigned_operator_id === currentOperatorId;
+        
+        // Show serious cases regardless of operator assignment (but still respect completed status)
+        const shouldShow = hasNoOperator || assignedToCurrentOperator || isSeriousCase;
+        
+        console.log(`🏥 All filter check for medical ${report.id}:`, {
+          assigned_operator_id: report.assigned_operator_id,
+          assigned_driver_id: report.assigned_driver_id,
+          category: report.category,
+          priority: report.priority,
+          severity: report.severity,
+          isOriginallySerious,
+          isEscalated,
+          isSeriousCase,
+          hasNoOperator,
+          assignedToCurrentOperator,
+          currentOperatorId,
+          shouldShow
+        });
+        
+        return shouldShow;
+      });
+      
+      console.log(`🏥 After 'all' filter: ${filteredReports.length} medical reports match`);
+    } else {
+      // For fire and police: original logic
+      filteredReports = filteredReports.filter(report => 
+        !report.assigned_operator_id || report.assigned_operator_id === currentOperatorId
+      );
+    }
+  }
+
+  if (filteredReports.length === 0) {
+    let emptyMessage = `✅ No ${filter} reports.`;
+    if (filter === 'unassigned' && type === 'fire') {
+      emptyMessage = `✅ No reports with negative rating.`;
+    } else if (filter === 'all') {
+      emptyMessage = `✅ No reports available for you.`;
+    }
+    container.innerHTML = `<div class="alert alert-info">${emptyMessage}</div>`;
+  } else {
+    container.innerHTML = filteredReports.map((report, index) => 
+      createReportCard(report, type, report.id || index, filter)
+    ).join('');
+  }
+}
+
+// Dummy functions for buttons
+function assignToOperator(type, reportId) {
+  console.log(`Taking ${type} case ${reportId}...`);
+  
+  if (!db) {
+    showError('Firebase not connected. Cannot assign case.');
+    return;
+  }
+  
+  // Get current operator info (you may need to pass this from Django template)
+  const operatorName = '{{ request.user.first_name }} {{ request.user.last_name }}';
+  const operatorId = '{{ request.user.id }}';
+  
+  // Update the report in Firebase
+  db.collection(`${type}_reports`).doc(reportId).update({
+    assigned_operator_id: operatorId,
+    assigned_operator_name: operatorName,
+    assignment_time: firebase.firestore.FieldValue.serverTimestamp(),
+    operator_status: 'assigned'
+  }).then(() => {
+    // Also update Django backend using the correct endpoint
+    fetch('/operator/mark-assigned/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken')
+      },
+      body: JSON.stringify({
+        report_id: reportId,
+        report_type: type,
+        assigned_operator_id: operatorId
+      })
+    }).then(response => response.json())
+    .then(data => {
+      if (data.success) {
+        showSuccess(`${type.toUpperCase()} case ${reportId} assigned to you!`);
+        // Refresh data to update the UI
+        loadRealData();
+      } else {
+        showError('Error updating backend: ' + data.error);
+      }
+    }).catch(error => {
+      console.error('Backend update error:', error);
+      showError('Error updating backend.');
+    });
+  }).catch((error) => {
+    console.error('Error assigning case:', error);
+    showError('Error assigning case. Please try again.');
+  });
+}
+
+function showReportDetails(reportId, type) {
+  console.log(`Showing details for ${type} case ${reportId}`);
+  
+  if (!db) {
+    showError('Firebase not connected. Cannot show details.');
+    return;
+  }
+  
+  // Get detailed report information
+  db.collection(`${type}_reports`).doc(reportId).get()
+    .then((doc) => {
+      if (doc.exists) {
+        const data = doc.data();
+        
+        // Get user information using Django API (more reliable than Firebase users collection)
+        if (data.user_id) {
+          fetch(`/api/user-info/${data.user_id}/`)
+            .then(response => response.json())
+            .then(result => {
+              if (result.success) {
+                showDetailModal(data, result.user, type, reportId);
+              } else {
+                console.warn('User info not found, showing report without user details');
+                showDetailModal(data, {}, type, reportId);
+              }
+            })
+            .catch((error) => {
+              console.error('Error fetching user info:', error);
+              showDetailModal(data, {}, type, reportId);
+            });
+        } else {
+          showDetailModal(data, {}, type, reportId);
+        }
+      } else {
+        showError('Report not found.');
+      }
+    })
+    .catch((error) => {
+      console.error('Error getting report details:', error);
+      showError('Error loading report details.');
+    });
+}
+
+function showDetailModal(reportData, userData, type, reportId) {
+  // Helper function to safely display data
+  const safeDisplay = (value, fallback = 'N/A') => value || fallback;
+  
+  const modalHtml = `
+    <div class="modal fade" id="detailModal" tabindex="-1">
+      <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+          <div class="modal-header bg-info text-white">
+            <h5 class="modal-title">📋 ${type.toUpperCase()} Report Details</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row">
+              <div class="col-md-6">
+                <h6 class="text-primary">📄 Report Information</h6>
+                <div class="border p-3 rounded mb-3">
+                  <p><strong>Report ID:</strong> ${reportId}</p>
+                  <p><strong>Description:</strong> ${safeDisplay(reportData.description)}</p>
+                  <p><strong>Address:</strong> ${safeDisplay(reportData.address || reportData.location)}</p>
+                  <p><strong>Status:</strong> <span class="badge bg-secondary">${safeDisplay(reportData.status, 'pending')}</span></p>
+                  <p><strong>Time:</strong> ${formatTimestamp(reportData.timestamp)}</p>
+                  ${reportData.category ? `<p><strong>Category:</strong> <span class="badge bg-warning">${reportData.category}</span></p>` : ''}
+                  ${reportData.priority ? `<p><strong>Priority:</strong> <span class="badge bg-danger">${reportData.priority}</span></p>` : ''}
+                  ${type === 'fire' && reportData.rating !== undefined ? `<p><strong>User Rating:</strong> <span class="${reportData.rating < 0 ? 'text-danger' : reportData.rating > 0 ? 'text-success' : 'text-muted'}">${reportData.rating}</span></p>` : ''}
+                  ${reportData.latitude && reportData.longitude ? `<p><strong>Coordinates:</strong> ${reportData.latitude}, ${reportData.longitude}</p>` : ''}
+                </div>
+              </div>
+              <div class="col-md-6">
+                <h6 class="text-success">👤 User Information</h6>
+                <div class="border p-3 rounded mb-3">
+                  <p><strong>Full Name:</strong> ${safeDisplay(userData.first_name)} ${safeDisplay(userData.last_name, '')}</p>
+                  <p><strong>Phone:</strong> <a href="tel:${userData.phone_number || ''}">${safeDisplay(userData.phone_number)}</a></p>
+                  <p><strong>Email:</strong> ${userData.email ? `<a href="mailto:${userData.email}">${userData.email}</a>` : 'N/A'}</p>
+                  <p><strong>NID Number:</strong> ${safeDisplay(userData.nid_number)}</p>
+                  <p><strong>Address:</strong> ${safeDisplay(userData.address)}</p>
+                  <p><strong>Blood Group:</strong> ${safeDisplay(userData.blood_group)}</p>
+                  <p><strong>User Rating:</strong> ${safeDisplay(userData.rating, '0')}</p>
+                  ${userData.date_of_birth ? `<p><strong>Date of Birth:</strong> ${userData.date_of_birth}</p>` : ''}
+                </div>
+                
+                ${userData.emergency_contact_1 || userData.emergency_contact_2 || userData.emergency_contact_3 ? `
+                  <h6 class="text-warning">📞 Emergency Contacts</h6>
+                  <div class="border p-3 rounded mb-3">
+                    ${userData.emergency_contact_1 ? `<p><strong>Contact 1:</strong> <a href="tel:${userData.emergency_contact_1}">${userData.emergency_contact_1}</a></p>` : ''}
+                    ${userData.emergency_contact_2 ? `<p><strong>Contact 2:</strong> <a href="tel:${userData.emergency_contact_2}">${userData.emergency_contact_2}</a></p>` : ''}
+                    ${userData.emergency_contact_3 ? `<p><strong>Contact 3:</strong> <a href="tel:${userData.emergency_contact_3}">${userData.emergency_contact_3}</a></p>` : ''}
+                  </div>
+                ` : ''}
+                
+                ${userData.health_conditions || userData.allergies ? `
+                  <h6 class="text-danger">🏥 Medical Information</h6>
+                  <div class="border p-3 rounded mb-3">
+                    ${userData.health_conditions ? `<p><strong>Health Conditions:</strong> ${userData.health_conditions}</p>` : ''}
+                    ${userData.allergies ? `<p><strong>Allergies:</strong> ${userData.allergies}</p>` : ''}
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+            
+            ${reportData.assigned_operator_name ? `
+              <div class="row mt-3">
+                <div class="col-12">
+                  <h6 class="text-info">👮 Assignment Information</h6>
+                  <div class="border p-3 rounded bg-light">
+                    <p><strong>Assigned Operator:</strong> ${reportData.assigned_operator_name}</p>
+                    ${reportData.assigned_station_name ? `<p><strong>Assigned Station:</strong> ${reportData.assigned_station_name}</p>` : ''}
+                    ${reportData.assigned_driver_name ? `<p><strong>Assigned Driver:</strong> ${reportData.assigned_driver_name}</p>` : ''}
+                    ${reportData.distance_km ? `<p><strong>Distance:</strong> ${reportData.distance_km} km</p>` : ''}
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+            
+            ${!reportData.assigned_operator_name && type === 'fire' && reportData.latitude && reportData.longitude ? `
+              <div class="row mt-3">
+                <div class="col-12">
+                  <h6 class="text-warning">🏢 Station Assignment</h6>
+                  <div class="border p-3 rounded">
+                    <p>Click below to find and assign the nearest fire station:</p>
+                    <button class="btn btn-warning" onclick="assignNearestStation('${reportId}', ${reportData.latitude}, ${reportData.longitude})">
+                      🚒 Assign Nearest Fire Station
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+            
+            ${!reportData.assigned_operator_name && type === 'medical' && reportData.latitude && reportData.longitude ? `
+              <div class="row mt-3">
+                <div class="col-12">
+                  <h6 class="text-success">🚑 Medical Driver Assignment</h6>
+                  <div class="border p-3 rounded bg-light">
+                    <p class="mb-2">Click below to find and assign the nearest available medical driver:</p>
+                    <button class="btn btn-success" onclick="assignNearestMedicalDriver('${reportId}', ${reportData.latitude}, ${reportData.longitude})">
+                      🚑 Assign Nearest Medical Driver
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  
+  // Remove existing modal if any
+  const existingModal = document.getElementById('detailModal');
+  if (existingModal) {
+    existingModal.remove();
+  }
+  
+  // Add modal to page
+  document.body.insertAdjacentHTML('beforeend', modalHtml);
+  
+  // Show modal
+  const modal = new bootstrap.Modal(document.getElementById('detailModal'));
+  modal.show();
+  
+  // Clean up when modal is hidden
+  document.getElementById('detailModal').addEventListener('hidden.bs.modal', function() {
+    this.remove();
+  });
+}
+
+function assignNearestStation(reportId, latitude, longitude) {
+  console.log(`Finding nearest station for report ${reportId} at ${latitude}, ${longitude}`);
+  
+  // Call Django API to find and assign nearest station
+  fetch('/fire/api/assign-nearest-station/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': getCookie('csrftoken')
+    },
+    body: JSON.stringify({
+      report_id: reportId,
+      latitude: latitude,
+      longitude: longitude
+    })
+  })
+  .then(response => response.json())
+  .then(data => {
+    if (data.success) {
+      showSuccess(`Report assigned to ${data.station_name} (${data.distance_km} km away)`);
+      
+      // Update Firebase with station info (this might be redundant since the API already does it)
+      db.collection('fire_reports').doc(reportId).update({
+        assigned_station_id: data.station_id,
+        assigned_station_name: data.station_name,
+        distance_km: data.distance_km,
+        updated_at: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      
+      // Also update Django database to ensure station assignment is saved
+      fetch('/operator/mark-station-assigned/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCookie('csrftoken')
+        },
+        body: JSON.stringify({
+          report_id: reportId,
+          report_type: 'fire',
+          station_id: data.station_id,
+          station_name: data.station_name
+        })
+      })
+      .then(response => response.json())
+      .then(stationData => {
+        if (stationData.success) {
+          console.log('✅ Station assignment saved to Django database');
+        } else {
+          console.warn('⚠️ Failed to save station assignment to Django:', stationData.error);
+        }
+        
+        // Close modal and refresh regardless of Django update result
+        bootstrap.Modal.getInstance(document.getElementById('detailModal')).hide();
+        loadRealData();
+      })
+      .catch(stationError => {
+        console.error('❌ Error updating Django station assignment:', stationError);
+        // Close modal and refresh even if Django update fails
+        bootstrap.Modal.getInstance(document.getElementById('detailModal')).hide();
+        loadRealData();
+      });
+      
+    } else {
+      showError('Error assigning station: ' + data.error);
+    }
+  })
+  .catch(error => {
+    console.error('Error assigning station:', error);
+    showError('Error assigning station');
+  });
+}
+
+function assignNearestMedicalDriver(reportId, latitude, longitude) {
+  console.log(`Finding nearest medical driver for report ${reportId} at ${latitude}, ${longitude}`);
+  
+  // Call Django API to find and assign nearest medical driver
+  fetch('/operator/assign-nearest-medical-driver/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': getCookie('csrftoken')
+    },
+    body: JSON.stringify({
+      report_id: reportId,
+      latitude: latitude,
+      longitude: longitude
+    })
+  })
+  .then(response => response.json())
+  .then(data => {
+    if (data.success) {
+      showSuccess(`Medical driver ${data.driver_name} from ${data.hospital_name} assigned (${data.distance_km} km away)`);
+      
+      // Close modal and refresh to show updated data
+      bootstrap.Modal.getInstance(document.getElementById('detailModal')).hide();
+      loadRealData();
+    } else {
+      showError('Error assigning medical driver: ' + data.error);
+    }
+  })
+  .catch(error => {
+    console.error('Error assigning medical driver:', error);
+    showError('Error assigning medical driver');
+  });
+}
+
+// Helper function to get CSRF token
+function getCookie(name) {
+  let cookieValue = null;
+  if (document.cookie && document.cookie !== '') {
+    const cookies = document.cookie.split(';');
+    for (let i = 0; i < cookies.length; i++) {
+      const cookie = cookies[i].trim();
+      if (cookie.substring(0, name.length + 1) === (name + '=')) {
+        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+        break;
+      }
+    }
+  }
+  return cookieValue;
+}
+
+// Refresh data manually
+function refreshData() {
+  console.log('🔄 Manually refreshing data...');
+  showInfo('Refreshing dashboard data...', 2000);
+  loadRealData();
+}
+
+// Load real data from Firebase
+function loadRealData() {
+  console.log('📊 Loading real data from Firebase...');
+  
+  if (!db) {
+    console.error('❌ Firebase not initialized, cannot load real data');
+    loadFallbackData();
+    return;
+  }
+
+  // Load fire reports (load ALL reports, not just registered ones)
+  db.collection('fire_reports')
+    .orderBy('timestamp', 'desc')
+    .limit(100)
+    .get()
+    .then((querySnapshot) => {
+      reports.fire = [];
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        // Load ALL reports regardless of operator_status
+        reports.fire.push({
+          id: doc.id,
+          ...data
+        });
+      });
+      
+      renderReports('fire', 'unassigned');
+      renderReports('fire', 'all');
+      updateCounts();
+      
+      // Add fire markers if fire tab is active
+      const activeTab = document.querySelector('#mainTab .nav-link.active');
+      if (activeTab && activeTab.getAttribute('href') === '#fire-tab') {
+        clearMarkers();
+        reports.fire.forEach(report => addMarker(report, 'fire'));
+      }
+      
+      console.log(`✅ Loaded ${reports.fire.length} fire reports`);
+    })
+    .catch((error) => {
+      console.error('❌ Error loading fire reports:', error);
+      // Load all fire reports without any filter if above fails
+      db.collection('fire_reports')
+        .limit(50)
+        .get()
+        .then((querySnapshot) => {
+          reports.fire = [];
+          querySnapshot.forEach((doc) => {
+            const data = doc.data();
+            reports.fire.push({
+              id: doc.id,
+              ...data
+            });
+          });
+          renderReports('fire', 'unassigned');
+          renderReports('fire', 'all');
+          updateCounts();
+          console.log(`✅ Loaded ${reports.fire.length} fire reports (fallback)`);
+        })
+        .catch(() => {
+          console.log('🔄 Using fallback data for fire reports');
+        });
+    });
+
+  // Load medical reports (load ALL reports)
+  db.collection('medical_reports')
+    .orderBy('timestamp', 'desc')
+    .limit(100)
+    .get()
+    .then((querySnapshot) => {
+      reports.medical = [];
+      console.log(`🏥 Loading ${querySnapshot.size} medical reports from Firebase`);
+      
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        console.log(`🏥 Medical report ${doc.id}:`, {
+          category: data.category,
+          priority: data.priority,
+          severity: data.severity,
+          timestamp: data.timestamp,
+          operator_status: data.operator_status,
+          assigned_operator_id: data.assigned_operator_id
+        });
+        
+        // Load ALL reports regardless of operator_status
+        reports.medical.push({
+          id: doc.id,
+          ...data
+        });
+      });
+      
+      console.log(`🏥 Total medical reports loaded: ${reports.medical.length}`);
+      
+      renderReports('medical', 'serious');
+      renderReports('medical', 'all');
+      updateCounts();
+      
+      // Add medical markers if medical tab is active
+      const activeTab = document.querySelector('#mainTab .nav-link.active');
+      if (activeTab && activeTab.getAttribute('href') === '#ambulance-tab') {
+        clearMarkers();
+        reports.medical.forEach(report => addMarker(report, 'medical'));
+      }
+      
+      console.log(`✅ Loaded ${reports.medical.length} medical reports`);
+    })
+    .catch((error) => {
+      console.error('❌ Error loading medical reports:', error);
+      // Load all medical reports without any filter if above fails
+      db.collection('medical_reports')
+        .limit(50)
+        .get()
+        .then((querySnapshot) => {
+          reports.medical = [];
+          querySnapshot.forEach((doc) => {
+            const data = doc.data();
+            reports.medical.push({
+              id: doc.id,
+              ...data
+            });
+          });
+          renderReports('medical', 'serious');
+          renderReports('medical', 'all');
+          updateCounts();
+          console.log(`✅ Loaded ${reports.medical.length} medical reports (fallback)`);
+        })
+        .catch(() => {
+          console.log('🔄 Using fallback data for medical reports');
+        });
+    });
+
+  // Load police reports (load ALL reports)
+  db.collection('police_reports')
+    .orderBy('timestamp', 'desc')
+    .limit(100)
+    .get()
+    .then((querySnapshot) => {
+      reports.police = [];
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        // Load ALL reports regardless of operator_status
+        reports.police.push({
+          id: doc.id,
+          ...data
+        });
+      });
+      
+      renderReports('police', 'unassigned');
+      renderReports('police', 'all');
+      updateCounts();
+      
+      // Add police markers if police tab is active
+      const activeTab = document.querySelector('#mainTab .nav-link.active');
+      if (activeTab && activeTab.getAttribute('href') === '#police-tab') {
+        clearMarkers();
+        reports.police.forEach(report => addMarker(report, 'police'));
+      }
+      
+      console.log(`✅ Loaded ${reports.police.length} police reports`);
+    })
+    .catch((error) => {
+      console.error('❌ Error loading police reports:', error);
+      // Load all police reports without any filter if above fails
+      db.collection('police_reports')
+        .limit(50)
+        .get()
+        .then((querySnapshot) => {
+          reports.police = [];
+          querySnapshot.forEach((doc) => {
+            const data = doc.data();
+            reports.police.push({
+              id: doc.id,
+              ...data
+            });
+          });
+          renderReports('police', 'unassigned');
+          renderReports('police', 'all');
+          updateCounts();
+          console.log(`✅ Loaded ${reports.police.length} police reports (fallback)`);
+        })
+        .catch(() => {
+          console.log('🔄 Using fallback data for police reports');
+        });
+    });
+}
+
+// 🔄 Real-time Firebase listeners for dynamic updates
+function setupRealTimeListeners() {
+  if (!db) {
+    console.log('⚠️ Firebase not available, skipping real-time listeners');
+    return;
+  }
+  
+  console.log('🔄 Setting up real-time Firebase listeners...');
+  
+  // Listen to fire reports changes
+  db.collection('fire_reports')
+    .orderBy('timestamp', 'desc')
+    .limit(100)
+    .onSnapshot((snapshot) => {
+      window.lastRealTimeUpdate = Date.now(); // Track real-time updates
+      console.log('🔥 Fire reports updated in real-time');
+      reports.fire = [];
+      snapshot.forEach((doc) => {
+        const data = doc.data();
+        reports.fire.push({
+          id: doc.id,
+          ...data
+        });
+      });
+      
+      // Re-render fire reports
+      renderReports('fire', 'unassigned');
+      renderReports('fire', 'all');
+      updateCounts();
+      
+      // Update map if fire tab is active
+      const activeTab = document.querySelector('#mainTab .nav-link.active');
+      if (activeTab && activeTab.getAttribute('href') === '#fire-tab') {
+        clearMarkers();
+        reports.fire.forEach(report => addMarker(report, 'fire'));
+      }
+    }, (error) => {
+      console.error('❌ Real-time fire reports listener error:', error);
+    });
+  
+  // Listen to medical reports changes
+  db.collection('medical_reports')
+    .orderBy('timestamp', 'desc')
+    .limit(100)
+    .onSnapshot((snapshot) => {
+      window.lastRealTimeUpdate = Date.now(); // Track real-time updates
+      console.log('🚑 Medical reports updated in real-time');
+      reports.medical = [];
+      snapshot.forEach((doc) => {
+        const data = doc.data();
+        reports.medical.push({
+          id: doc.id,
+          ...data
+        });
+      });
+      
+      // Re-render medical reports
+      renderReports('medical', 'unassigned');
+      renderReports('medical', 'serious');
+      renderReports('medical', 'all');
+      updateCounts();
+      
+      // Update map if medical tab is active
+      const activeTab = document.querySelector('#mainTab .nav-link.active');
+      if (activeTab && activeTab.getAttribute('href') === '#medical-tab') {
+        clearMarkers();
+        reports.medical.forEach(report => addMarker(report, 'medical'));
+      }
+    }, (error) => {
+      console.error('❌ Real-time medical reports listener error:', error);
+    });
+  
+  // Listen to police reports changes
+  db.collection('police_reports')
+    .orderBy('timestamp', 'desc')
+    .limit(100)
+    .onSnapshot((snapshot) => {
+      window.lastRealTimeUpdate = Date.now(); // Track real-time updates
+      console.log('👮 Police reports updated in real-time');
+      reports.police = [];
+      snapshot.forEach((doc) => {
+        const data = doc.data();
+        reports.police.push({
+          id: doc.id,
+          ...data
+        });
+      });
+      
+      // Re-render police reports
+      renderReports('police', 'unassigned');
+      renderReports('police', 'all');
+      updateCounts();
+      
+      // Update map if police tab is active
+      const activeTab = document.querySelector('#mainTab .nav-link.active');
+      if (activeTab && activeTab.getAttribute('href') === '#police-tab') {
+        clearMarkers();
+        reports.police.forEach(report => addMarker(report, 'police'));
+      }
+    }, (error) => {
+      console.error('❌ Real-time police reports listener error:', error);
+    });
+  
+  showSuccess('Real-time updates enabled!', 3000);
+}
+
+// Fallback data if Firebase fails
+function loadFallbackData() {
+  console.log('📊 Loading fallback test data...');
+  
+  reports.fire = [
+    {
+      id: 'fallback_fire_1',
+      description: 'Building fire emergency (fallback)',
+      address: 'Dhanmondi, Dhaka',
+      latitude: 23.7461,
+      longitude: 90.3742,
+      status: 'pending',
+      operator_status: 'registered',
+      rating: -2,
+      timestamp: { seconds: Date.now() / 1000 }
+    },
+    {
+      id: 'fallback_fire_2',
+      description: 'Kitchen fire (fallback)',
+      address: 'Uttara, Dhaka',
+      latitude: 23.8759,
+      longitude: 90.3795,
+      status: 'pending',
+      operator_status: 'registered',
+      rating: 1,
+      timestamp: { seconds: Date.now() / 1000 }
+    }
+  ];
+  
+  reports.medical = [{
+    id: 'fallback_medical_1',
+    description: 'Medical emergency (fallback)',
+    address: 'Gulshan, Dhaka', 
+    latitude: 23.7806,
+    longitude: 90.4193,
+    status: 'pending',
+    operator_status: 'registered',
+    priority: 'high',
+    category: 'serious',
+    timestamp: { seconds: Date.now() / 1000 }
+  }];
+  
+  reports.police = [{
+    id: 'fallback_police_1',
+    description: 'Security incident (fallback)',
+    address: 'Uttara, Dhaka',
+    latitude: 23.8759,
+    longitude: 90.3795,
+    status: 'pending',
+    operator_status: 'registered',
+    timestamp: { seconds: Date.now() / 1000 }
+  }];
+  
+  renderReports('fire', 'unassigned');
+  renderReports('fire', 'all');
+  renderReports('medical', 'serious');
+  renderReports('medical', 'all');
+  renderReports('police', 'unassigned');
+  renderReports('police', 'all');
+  updateCounts();
+  
+  clearMarkers();
+  reports.fire.forEach(report => addMarker(report, 'fire'));
+  
+  console.log('✅ Fallback data loaded successfully');
+}
+
+// Tab switching event
+document.addEventListener('DOMContentLoaded', function() {
+  console.log('🎯 DOM loaded, initializing dashboard...');
+  
+  // Initialize map
+  initMap();
+  
+  // Load real data initially
+  loadRealData();
+  
+  // Set up real-time listeners for dynamic updates
+  setTimeout(() => {
+    setupRealTimeListeners();
+  }, 2000); // Wait 2 seconds after initial load
+  
+  // Remove periodic refresh since we have real-time listeners
+  // But keep a backup refresh every 5 minutes in case listeners fail
+  setInterval(() => {
+    console.log('🔄 Backup refresh (real-time listeners should handle most updates)...');
+    // Only do backup refresh if no recent real-time updates
+    const lastUpdate = window.lastRealTimeUpdate || 0;
+    const now = Date.now();
+    if (now - lastUpdate > 300000) { // 5 minutes
+      loadRealData();
+    }
+  }, 300000); // 5 minutes
+  
+  // Tab switching logic for main tabs
+  const mainTabElements = document.querySelectorAll('#mainTab [data-bs-toggle="tab"]');
+  mainTabElements.forEach(tab => {
+    tab.addEventListener('shown.bs.tab', function (e) {
+      clearMarkers();
+      const activeTab = e.target.getAttribute('href');
+      
+      if (activeTab === '#fire-tab') {
+        reports.fire.forEach(report => addMarker(report, 'fire'));
+      } else if (activeTab === '#ambulance-tab') {
+        reports.medical.forEach(report => addMarker(report, 'medical'));
+      } else if (activeTab === '#police-tab') {
+        reports.police.forEach(report => addMarker(report, 'police'));
+      }
+    });
+  });
+  
+  console.log('✅ Dashboard initialized successfully');
+});
+
+console.log('🎉 Operator dashboard script completed');
 </script>
 {% endblock %}

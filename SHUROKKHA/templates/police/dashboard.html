@@ -1,108 +1,338 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Police Station Dashboard</title>
-  <!-- Bootstrap CSS -->
+  <title>🚓 Police Station Dashboard</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-  <!-- Bootstrap Icons -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
   <style>
-    body {
-      background: linear-gradient(to right, #283e51, #485563);
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 40px 10px;
+    body { background: #f4f4f4; margin: 0; padding: 0; }
+    .navbar { background: linear-gradient(to right, #314755, #26a0da); }
+    .dashboard { display: flex; height: 100vh; }
+    .left-panel { width: 50%; padding: 20px; overflow-y: scroll; background: white; border-right: 1px solid #ccc; }
+    .right-panel { flex: 1; height: 100%; }
+    .report-card {
+      background: #fff;
+      border: 1px solid #ddd;
+      border-left: 5px solid #007bff;
+      margin-bottom: 15px;
+      padding: 15px;
+      border-radius: 8px;
     }
-
-    .dashboard-wrapper {
-      background: #ffffff;
-      border-radius: 15px;
-      padding: 40px;
-      width: 100%;
-      max-width: 1000px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    .report-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    .status-badge {
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 0.75rem;
     }
-
-    .dashboard-header h2 {
-      font-weight: 700;
-      color: #2c3e50;
-    }
-
-    .dashboard-header p {
-      font-size: 15px;
-      color: #6c757d;
-    }
-
-    .card {
-      border: none;
-      border-radius: 12px;
-      transition: 0.3s ease;
-    }
-
-    .card:hover {
-      transform: translateY(-5px);
-      box-shadow: 0 8px 16px rgba(0,0,0,0.1);
-    }
-
-    .icon-large {
-      font-size: 30px;
-      margin-bottom: 10px;
-    }
-
-    .btn-custom {
-      border-radius: 30px;
-      font-weight: 500;
-      padding: 8px 20px;
-    }
+    .status-pending { background-color: #ffc107; color: #212529; }
+    .status-accepted { background-color: #17a2b8; color: white; }
+    .status-completed { background-color: #28a745; color: white; }
+    .status-fraud { background-color: #dc3545; color: white; }
+    #map { width: 100%; height: 100%; }
   </style>
 </head>
 <body>
-  <div class="dashboard-wrapper">
-    <div class="dashboard-header text-center mb-4">
-      <h2>🚓 Police Station Dashboard</h2>
-      <p>Welcome to the control panel for your thana</p>
+
+<!-- Navbar -->
+<nav class="navbar navbar-expand-lg navbar-dark px-4">
+  <a class="navbar-brand fw-bold text-white" href="#">🚓 Police Dashboard</a>
+  <div class="ms-auto">
+    <button class="btn btn-success me-2" data-bs-toggle="modal" data-bs-target="#registerOfficerModal">➕ Register Officer</button>
+    <a href="{% url 'police:police_change_password' %}" class="btn btn-outline-light me-2">Change Password</a>
+    <a href="{% url 'police:police_login' %}" class="btn btn-danger">Logout</a>
+  </div>
+</nav>
+
+<!-- Layout -->
+<div class="dashboard">
+  <div class="left-panel">
+    <h4 class="fw-bold text-primary mb-3"><span class="badge bg-success">●</span> Active Police Cases</h4>
+    <div id="report-list"></div>
+  </div>
+  <div class="right-panel" id="map"></div>
+</div>
+
+<!-- Register Officer Modal -->
+<div class="modal fade" id="registerOfficerModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-success text-white">
+        <h5 class="modal-title">Register New Officer</h5>
+        <button type="submit" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="registerOfficerForm">
+        <div class="modal-body">
+          <div class="mb-2"><input type="text" name="unit_id" class="form-control" placeholder="Unit ID" required></div>
+          <div class="row mb-2">
+            <div class="col"><input type="text" name="first_name" class="form-control" placeholder="First Name" required></div>
+            <div class="col"><input type="text" name="last_name" class="form-control" placeholder="Last Name" required></div>
+          </div>
+          <div class="mb-2"><input type="text" name="username" class="form-control" placeholder="Username" required></div>
+          <div class="mb-2"><input type="password" name="password" class="form-control" placeholder="Password" required></div>
+          <div class="mb-2"><input type="text" name="phone_number" class="form-control" placeholder="Phone Number" required></div>
+          <div class="mb-2"><input type="text" name="nid_number" class="form-control" placeholder="NID Number" required></div>
+          <div class="mb-2"><input type="date" name="dob" class="form-control" placeholder="Date of Birth" required></div>
+          <div class="mb-2"><input type="text" name="license_number" class="form-control" placeholder="License Number" required></div>
+          <div class="mb-2"><input type="date" name="license_validity" class="form-control" placeholder="License Validity" required></div>
+          <div class="mb-2"><input type="text" name="address" class="form-control" placeholder="Address" required></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success">Register</button>
+        </div>
+      </form>
     </div>
+  </div>
+</div>
 
-    <div class="row g-4">
-      <!-- Assigned Cases -->
-      <div class="col-md-4">
-        <div class="card bg-primary text-white h-100">
-          <div class="card-body text-center">
-            <i class="bi bi-folder-check icon-large"></i>
-            <h5 class="card-title">Assigned Cases</h5>
-            <p class="card-text">View and manage incoming emergency reports.</p>
-            <a href="#" class="btn btn-light btn-custom">View Cases</a>
-          </div>
-        </div>
+<!-- Assign Officer Modal -->
+<div class="modal fade" id="assignOfficerModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-warning">
+        <h5 class="modal-title">Assign Officer</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
-
-      <!-- Change Password -->
-      <div class="col-md-4">
-        <div class="card bg-warning text-dark h-100">
-          <div class="card-body text-center">
-            <i class="bi bi-shield-lock-fill icon-large"></i>
-            <h5 class="card-title">Change Password</h5>
-            <p class="card-text">Secure your access credentials here.</p>
-            <a href="{% url 'police_change_password' %}" class="btn btn-dark btn-custom">Change</a>
-          </div>
-        </div>
+      <div class="modal-body" id="assignOfficerContent">
+        <div class="text-center"><div class="spinner-border"></div></div>
       </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-warning" id="confirmAssignOfficerBtn" onclick="confirmAssignOfficer()" disabled>Assign</button>
+      </div>
+    </div>
+  </div>
+</div>
 
-      <!-- Logout -->
-      <div class="col-md-4">
-        <div class="card bg-danger text-white h-100">
-          <div class="card-body text-center">
-            <i class="bi bi-box-arrow-right icon-large"></i>
-            <h5 class="card-title">Logout</h5>
-            <p class="card-text">Exit and return to login screen securely.</p>
-            <a href="{% url 'police_login' %}" class="btn btn-light btn-custom">Logout</a>
+<!-- User Info Modal -->
+<div class="modal fade" id="userInfoModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title">👤 User Info</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="userInfoContent">
+        <div class="text-center">
+          <div class="spinner-border" role="status">
+            <span class="visually-hidden">Loading...</span>
           </div>
         </div>
       </div>
     </div>
   </div>
+</div>
+
+<!-- Firebase + Leaflet -->
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyCAjy_k2A_av7SDX2s40j5LDDHo9C23A0U",
+    authDomain: "shurokkha-d4430.firebaseapp.com",
+    projectId: "shurokkha-d4430",
+    storageBucket: "shurokkha-d4430.appspot.com",
+    messagingSenderId: "45306577645",
+    appId: "1:45306577645:web:32ec70dd09f294073ec2e4"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+
+  const stationId = "{{ station.station_id }}";
+  const stationLat = {{ station.latitude }};
+  const stationLng = {{ station.longitude }};
+
+  const map = L.map('map').setView([stationLat, stationLng], 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+  L.marker([stationLat, stationLng]).addTo(map).bindPopup("📍 Police Station").openPopup();
+
+  const reportList = document.getElementById('report-list');
+  let markers = [];
+
+  db.collection("police_reports")
+    .where("assigned_station_id", "==", stationId)
+    .onSnapshot(snapshot => {
+      reportList.innerHTML = "";
+      markers.forEach(m => map.removeLayer(m));
+      markers = [];
+
+      snapshot.forEach(doc => {
+        const r = doc.data();
+        const id = doc.id;
+        const status = r.status || "pending";
+        const lat = r.latitude || 0;
+        const lng = r.longitude || 0;
+
+        const card = document.createElement("div");
+        card.className = "report-card";
+        card.setAttribute("data-report-id", id);
+        card.innerHTML = `
+          <h6>${r.description}</h6>
+          <p><strong>Address:</strong> ${r.address}</p>
+          <p><strong>Status:</strong> <span class="status-badge status-${status}">${status}</span></p>
+          ${r.assigned_officer_name ? `<span class='badge bg-success mb-2'>Assigned to: ${r.assigned_officer_name}</span>` : `<button class='btn btn-sm btn-outline-warning mb-2' onclick='showAssignOfficerModal("${id}")'>Assign Officer</button>`}
+          <button class="btn btn-sm btn-outline-info me-2" onclick="showUserInfo('${r.user_id}')">👤 View User</button>
+          <select class="form-select mt-2" onchange="updateStatus('${id}', this.value)">
+            <option selected disabled>Change Status</option>
+            <option value="accepted">Accepted</option>
+            <option value="completed">Completed</option>
+            <option value="fraud">Fraud</option>
+          </select>
+        `;
+        reportList.appendChild(card);
+
+        const marker = L.marker([lat, lng]).addTo(map)
+          .bindPopup(`<strong>${r.description}</strong><br>${r.address}`);
+        markers.push(marker);
+      });
+    });
+  // Officer Registration
+  document.getElementById('registerOfficerForm').onsubmit = async function(e) {
+    e.preventDefault();
+    try {
+      const form = e.target;
+      const formData = new FormData(form);
+      const res = await fetch('{% url "police:register_officer" %}', {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert('✅ Officer registered successfully!');
+        form.reset();
+        bootstrap.Modal.getInstance(document.getElementById('registerOfficerModal')).hide();
+      } else {
+        alert('❌ Failed: ' + data.error);
+      }
+    } catch (error) {
+      console.error('Registration error:', error);
+      alert('❌ Failed to register officer. Please try again.');
+    }
+  };
+
+  // Assign Officer Modal
+  window.showAssignOfficerModal = async function(reportId) {
+    const modal = new bootstrap.Modal(document.getElementById('assignOfficerModal'));
+    const content = document.getElementById('assignOfficerContent');
+    const confirmBtn = document.getElementById('confirmAssignOfficerBtn');
+    content.innerHTML = `<div class='text-center'><div class='spinner-border'></div></div>`;
+    confirmBtn.disabled = true;
+    content.setAttribute('data-report-id', reportId);
+    // Fetch available officers
+    const res = await fetch('/police/get-available-officers/');
+    const data = await res.json();
+    if (data.success && data.officers.length > 0) {
+      let listHtml = '<ul class="list-group">';
+      data.officers.forEach(officer => {
+        listHtml += `
+          <li class="list-group-item">
+            <input class="form-check-input me-2" type="radio" name="selectedOfficer" value="${officer.id}" data-name="${officer.first_name} ${officer.last_name}" onclick="enableAssignOfficerBtn()" />
+            ${officer.first_name} ${officer.last_name} - ${officer.phone_number}
+            <span class="badge bg-secondary float-end">${officer.unit_id}</span>
+          </li>
+        `;
+      });
+      listHtml += '</ul>';
+      content.innerHTML = listHtml;
+    } else {
+      content.innerHTML = `<div class='alert alert-warning'>No available officers</div>`;
+    }
+    modal.show();
+  };
+
+  window.enableAssignOfficerBtn = function() {
+    document.getElementById('confirmAssignOfficerBtn').disabled = false;
+  };
+
+  window.confirmAssignOfficer = async function() {
+    const content = document.getElementById('assignOfficerContent');
+    const reportId = content.getAttribute('data-report-id');
+    const selectedRadio = document.querySelector('input[name="selectedOfficer"]:checked');
+    const officerId = selectedRadio?.value;
+    if (!officerId) return;
+    const formData = new FormData();
+    formData.append('report_id', reportId);
+    formData.append('officer_id', officerId);
+    const res = await fetch('/police/assign-officer/', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert('Officer assigned!');
+      bootstrap.Modal.getInstance(document.getElementById('assignOfficerModal')).hide();
+    } else {
+      alert('Failed: ' + data.error);
+    }
+  };
+
+  async function showUserInfo(userId) {
+    const modal = new bootstrap.Modal(document.getElementById('userInfoModal'));
+    const content = document.getElementById('userInfoContent');
+    content.innerHTML = `<div class="text-center"><div class="spinner-border"></div></div>`;
+    modal.show();
+
+    const res = await fetch(`/police/api/user-info/${userId}/`);
+    const data = await res.json();
+    if (data.success) {
+      const u = data.user;
+      content.innerHTML = `
+        <div class="row">
+          <div class="col-md-6">
+            <p><strong>Name:</strong> ${u.first_name} ${u.last_name}</p>
+            <p><strong>Email:</strong> ${u.email}</p>
+            <p><strong>Phone:</strong> ${u.phone_number}</p>
+            <p><strong>DOB:</strong> ${u.date_of_birth}</p>
+            <p><strong>Address:</strong> ${u.address}</p>
+          </div>
+          <div class="col-md-6">
+            <p><strong>NID:</strong> ${u.nid_number}</p>
+            <p><strong>Blood Group:</strong> ${u.blood_group}</p>
+            <p><strong>Rating:</strong> ⭐ ${u.rating}</p>
+            <p><strong>Emergency 1:</strong> ${u.emergency_contact1}</p>
+            <p><strong>Emergency 2:</strong> ${u.emergency_contact2}</p>
+            <p><strong>Emergency 3:</strong> ${u.emergency_contact3}</p>
+          </div>
+        </div>
+      `;
+    } else {
+      content.innerHTML = `<div class="alert alert-danger">Unable to fetch user info.</div>`;
+    }
+  }
+
+  async function updateStatus(reportId, newStatus) {
+    const csrf = getCookie('csrftoken');
+    await fetch("/police/update-status/", {
+      method: "POST",
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-CSRFToken': csrf
+      },
+      body: `report_id=${reportId}&status=${newStatus}`
+    });
+  }
+
+  function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+      const cookies = document.cookie.split(';');
+      for (const cookie of cookies) {
+        const c = cookie.trim();
+        if (c.startsWith(name + '=')) {
+          cookieValue = decodeURIComponent(c.substring(name.length + 1));
+          break;
+        }
+      }
+    }
+    return cookieValue;
+  }
+</script>
 </body>
 </html>

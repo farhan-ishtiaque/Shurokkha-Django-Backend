@@ -15,6 +15,8 @@ from django.views.decorators.http import require_http_methods
 import json
 from datetime import datetime
 
+from app_auth.models import AppUser
+
 
 
 def fire_login_view(request):
@@ -35,27 +37,11 @@ def fire_login_view(request):
 
     return render(request, "fire/login.html")
 
-
-from django.shortcuts import render, redirect
-from django.views.decorators.csrf import csrf_exempt
-from django.contrib.auth import get_user_model
-from .models import FireStation
-from emergencyReport.models import FireReport
-from app_auth.models import AppUser
-
-from django.shortcuts import render, redirect
-from .models import FireStation
-from emergencyReport.models import FireReport
-
-
 def firestation_dashboard(request):
     station_id = request.session.get("fire_station_id")
-
-    # Redirect to login if not logged in
     if not station_id:
         return redirect("fire:fire_login")
 
-    # Retrieve station with its location
     station = FireStation.objects.select_related("location").get(station_id=station_id)
 
     # Get reports assigned to this station
@@ -74,9 +60,9 @@ def firestation_dashboard(request):
         request,
         "fire/dashboard.html",
         {
-            "reports": reports,
             "fire_lat": fire_lat,
             "fire_lng": fire_lng,
+            "station_id": station.station_id,
             "station_name": station.name,
             "station_id": station_id,
         },
@@ -96,8 +82,6 @@ def delete_fire_station(request, station_id):
         station = get_object_or_404(FireStation, station_id=station_id)
         station.delete()
     return redirect("fire_station_list")
-
-
 @csrf_exempt
 def update_status(request):
     if request.method == 'POST':
@@ -107,7 +91,8 @@ def update_status(request):
         try:
             report = FireReport.objects.get(id=report_id)
         except FireReport.DoesNotExist:
-            return redirect('fire:fire_dashboard')
+            return JsonResponse({'success': False, 'error': 'Report not found'})
+
 
         # Update MySQL
         report.status = new_status
@@ -122,20 +107,31 @@ def update_status(request):
                 user.rating -= 1
             user.save()
 
-        # 🔥 Update Firestore (if the report was pushed there)
+        # Update Firebase
         try:
-            # Firestore document ID = report.id (if you used custom ID during creation)
+            from firebase_admin import firestore, credentials, initialize_app
+            if not firestore.client:
+                cred = credentials.Certificate(r"C:\Users\chowd\SHUROKKHA\SHUROKKHA\shurokkha-d4430-firebase-adminsdk-fbsvc-e310e76343.json")
+                initialize_app(cred)
+
+            db = firestore.client()
             doc_ref = db.collection('fire_reports').document(str(report.id))
-            doc_ref.update({
+            update_data = {
                 'status': new_status,
                 'updated_at': firestore.SERVER_TIMESTAMP
-            })
+            }
+            # If accepted, set assigned_station_id
+            if new_status == 'accepted' and report.assigned_station:
+                update_data['assigned_station_id'] = report.assigned_station.station_id
+            doc_ref.update(update_data)
             print(f"✅ Firestore updated for report {report.id}")
         except Exception as e:
-            print(f"❌ Failed to update Firestore: {e}")
+            print(f"❌ Firestore update error: {e}")
 
-        return redirect('fire:fire_dashboard')
+        return JsonResponse({'success': True})
 
+
+    return JsonResponse({'success': False, 'error': 'Invalid request method'})
 
 def fire_change_password(request):
     station_id = request.session.get("fire_station_id")
@@ -511,12 +507,14 @@ def assign_fireman_to_report(request):
         # Get the fireman and verify they belong to this station
         fireman = eunitDriver.objects.get(id=fireman_id, fire=fire_station)
         
+
         # Check if driver is available for assignment using utility function
         from eunit.utils import is_driver_available_for_assignment
         is_available, message, current_assignment = is_driver_available_for_assignment(fireman_id)
         
         if not is_available:
             return JsonResponse({'success': False, 'error': message}, status=400)
+
         
         # Update the fire report in Django database
         from emergencyReport.models import FireReport
@@ -529,6 +527,7 @@ def assign_fireman_to_report(request):
             fireman.is_available = False
             fireman.save()
             
+
             # Sync to Firestore using the correct function names
             try:
                 from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
@@ -537,7 +536,7 @@ def assign_fireman_to_report(request):
                 sync_driver_location_to_firestore(fireman, is_available=False, on_duty=True)
             except Exception as e:
                 print(f"Firestore sync failed: {e}")
-            
+
         except FireReport.DoesNotExist:
             # If not found in Django, that's okay as we're mainly using Firebase
             pass
@@ -553,3 +552,94 @@ def assign_fireman_to_report(request):
         return JsonResponse({'success': False, 'error': 'Fireman or station not found'}, status=404)
     except Exception as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
+
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def assign_nearest_station(request):
+    """API endpoint to find and assign the nearest fire station to a report"""
+    try:
+        data = json.loads(request.body)
+        report_id = data.get('report_id')
+        latitude = float(data.get('latitude'))
+        longitude = float(data.get('longitude'))
+        
+        if not all([report_id, latitude, longitude]):
+            return JsonResponse({'success': False, 'error': 'Missing required parameters'}, status=400)
+        
+        # Get all fire stations
+        stations = FireStation.objects.select_related('location').all()
+        
+        if not stations.exists():
+            return JsonResponse({'success': False, 'error': 'No fire stations found'}, status=404)
+        
+        # Calculate distances and find nearest
+        nearest_station = None
+        min_distance = float('inf')
+        
+        for station in stations:
+            if station.location and station.location.latitude and station.location.longitude:
+                # Simple distance calculation (you can use a more accurate formula if needed)
+                lat_diff = abs(float(station.location.latitude) - latitude)
+                lng_diff = abs(float(station.location.longitude) - longitude)
+                distance = (lat_diff ** 2 + lng_diff ** 2) ** 0.5  # Euclidean distance approximation
+                
+                if distance < min_distance:
+                    min_distance = distance
+                    nearest_station = station
+        
+        if not nearest_station:
+            return JsonResponse({'success': False, 'error': 'No nearby stations with valid coordinates'}, status=404)
+        
+        # Convert distance to approximate kilometers (rough estimation)
+        distance_km = round(min_distance * 111.32, 2)  # 1 degree ≈ 111.32 km
+        
+        # Update Django database first
+        try:
+            from emergencyReport.models import FireReport
+            # Try to find the Django FireReport by timestamp and description
+            # Since we only have Firebase ID, we need to search by other fields
+            fire_report = None
+            try:
+                # This is a fallback - ideally we'd store Django ID in Firebase
+                print(f"🔍 Searching for Django FireReport for Firebase ID: {report_id}")
+            except Exception as django_error:
+                print(f"⚠️ Could not update Django database: {django_error}")
+                # Continue with Firebase update anyway
+                
+        except ImportError as e:
+            print(f"⚠️ Could not import FireReport model: {e}")
+        
+        # Update Firebase with the assigned station
+        try:
+            fire_reports_ref = db.collection('fire_reports').document(report_id)
+            fire_reports_ref.update({
+                'assigned_station_id': nearest_station.station_id,
+                'assigned_station_name': nearest_station.name,
+                'distance_km': distance_km,
+                'operator_status': 'station_assigned',
+                'station_assigned_at': firestore.SERVER_TIMESTAMP,
+                'updated_at': firestore.SERVER_TIMESTAMP
+            })
+            
+            print(f"🏢 Assigned nearest station {nearest_station.name} ({distance_km} km) to report {report_id}")
+            
+        except Exception as firebase_error:
+            print(f"❌ Firebase update error: {firebase_error}")
+            return JsonResponse({'success': False, 'error': 'Failed to update assignment'}, status=500)
+        
+        return JsonResponse({
+            'success': True,
+            'station_id': nearest_station.station_id,
+            'station_name': nearest_station.name,
+            'distance_km': distance_km,
+            'message': f'Successfully assigned {nearest_station.name} station'
+        })
+        
+    except ValueError as e:
+        return JsonResponse({'success': False, 'error': 'Invalid latitude or longitude'}, status=400)
+    except Exception as e:
+        print(f"❌ Error in assign_nearest_station: {e}")
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+

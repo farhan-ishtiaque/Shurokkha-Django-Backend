@@ -5,6 +5,8 @@ __pycache__/
 # Ignore virtual environment
 env/
 env310/
+depface_env/
+
 
 # Ignore Django migrations (optional, if you regenerate them)
 *.sqlite3

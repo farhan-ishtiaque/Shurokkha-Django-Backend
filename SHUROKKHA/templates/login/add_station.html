@@ -46,18 +46,34 @@
           {{ form.postal_code }}
         </div>
 
+
         <!-- Default Password -->
         <div class="mb-3">
           {{ form.password.label_tag }}
           {{ form.password }}
         </div>
-        
+
         <div class="alert alert-info mt-3">
-    <strong>Note:</strong> Default password for new station is <code>police123</code>.
-  </div>
+          <strong>Note:</strong> Default password for new station is <code>police123</code>.
+        </div>
 
+        <hr>
+        <h5>📍 Select Police Station Location</h5>
 
-        <div class="d-flex justify-content-between">
+        <!-- Detected Address -->
+        <div class="mb-3">
+          <label for="address">Detected Address</label>
+          <input type="text" id="address" class="form-control" readonly required>
+        </div>
+
+        <!-- Hidden fields for latitude and longitude -->
+        <input type="hidden" name="latitude" id="latitude">
+        <input type="hidden" name="longitude" id="longitude">
+
+        <!-- Map -->
+        <div id="map" style="height: 400px; width: 100%; border-radius: 10px;"></div>
+
+        <div class="d-flex justify-content-between mt-4">
           <button type="submit" class="btn btn-primary">➕ Register Station</button>
           <a href="{% url 'admin_dashboard' %}" class="btn btn-secondary">⬅️ Back</a>
         </div>
@@ -65,4 +81,39 @@
     </div>
   </div>
 </div>
+
+<!-- Leaflet Map Setup -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+  const map = L.map('map').setView([23.8103, 90.4125], 13); // Dhaka as default
+  let marker;
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors'
+  }).addTo(map);
+
+  map.on('click', async function(e) {
+    const { lat, lng } = e.latlng;
+
+    if (marker) {
+      marker.setLatLng(e.latlng);
+    } else {
+      marker = L.marker(e.latlng).addTo(map);
+    }
+
+    document.getElementById('latitude').value = lat.toFixed(6);
+    document.getElementById('longitude').value = lng.toFixed(6);
+
+    try {
+      const response = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`);
+      const data = await response.json();
+      document.getElementById('address').value = data.display_name || 'Address not found';
+    } catch (err) {
+      console.error('Reverse geocoding failed:', err);
+      document.getElementById('address').value = 'Address not found';
+    }
+  });
+</script>
 {% endblock %}

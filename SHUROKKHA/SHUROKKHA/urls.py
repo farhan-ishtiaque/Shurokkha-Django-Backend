@@ -12,7 +12,9 @@ urlpatterns = [
     path('police/', include(('police.urls', 'police'), namespace='police')),
     path('fire/', include(('firestation.urls', 'fire'), namespace='fire')),  
     path('medical/', include(('medical.urls', 'medical'), namespace='medical')),  
+
     path('login/', views.custom_login, name='login'),
+
 
     # Optional: use built-in logout view or your own
 

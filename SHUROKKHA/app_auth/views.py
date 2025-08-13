@@ -22,15 +22,15 @@ from rest_framework import status
 from .serializers import AppUserSerializer
 
 def calculate_similarity_score(result):
-    distance = result.get('distance', 1.0)
-    threshold = result.get('threshold', 0.68)
+    distance = result.get('distance', 1.0) #distance from deep face result by default 1
+    threshold = result.get('threshold', 0.68) #maximum distance for face match
 
-    distance = min(distance, 1.5)
+    distance = min(distance, 1.5) #avoids outiers greater than 1.5
 
     if distance <= threshold:
         score = 100 - (distance / threshold) * 50
     else:
-        score = max(0, 50 - ((distance - threshold) / (1.5 - threshold)) * 50)
+        score = max(0, 50 - ((distance - threshold) / (1.5 - threshold)) * 50)# scale down 0-50 if doesnt match
 
     return round(score, 1)
 
@@ -42,7 +42,7 @@ def register_user(request):
     print("=== RECEIVED FILES ===", request.FILES)
 
     # Extract and flatten data
-    flat_data = {key: request.data.get(key) for key in request.data}
+    flat_data = {key: request.data.get(key) for key in request.data} #converting to dictionary
     flat_files = {key: request.FILES.get(key) for key in request.FILES}
 
     print("=== FLATTENED DATA ===", flat_data)

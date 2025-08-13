@@ -3,161 +3,365 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Hospital Dashboard</title>
+  <title>🏥 Medical Dashboard</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
   <style>
-    body {
-      background: #f8f9fa;
-      margin: 0;
-      padding: 0;
-    }
-
-    .navbar {
-      background: linear-gradient(to right, #ff5858, #f8d957);
-    }
-
-    .dashboard {
-      display: flex;
-      height: calc(100vh - 60px); /* Full height minus navbar */
-    }
-
-    .left-panel {
-      width: 50%;
-      overflow-y: auto;
-      padding: 20px;
-      background-color: #ffffff;
-      border-right: 1px solid #ccc;
-    }
-
-    .right-panel {
-      width: 50%;
-      height: 100%;
-    }
-
-    #map {
-      width: 100%;
-      height: 100%;
-    }
-
-    .report-card {
-      border: 1px solid #ddd;
-      border-radius: 10px;
-      padding: 15px;
-      margin-bottom: 20px;
-      background-color: #fefefe;
-    }
-
-    .card-title {
+    body { background: #f8f9fa; margin: 0; padding: 0; }
+    .navbar { background: linear-gradient(to right, #00c6ff, #0072ff); }
+    .dashboard { display: flex; height: 100vh; }
+    .left-panel { width: 50%; overflow-y: auto; padding: 20px; background: #fff; border-right: 1px solid #ccc; }
+    .right-panel { flex: 1; height: 100%; }
+    #map { width: 100%; height: 100%; }
+    .report-card { border: 1px solid #ddd; padding: 15px; border-radius: 10px; margin-bottom: 15px; background: #fff; }
+    .status-badge {
+      padding: 4px 8px;
+      border-radius: 12px;
+      font-size: 0.75rem;
       font-weight: bold;
+      text-transform: uppercase;
     }
+    .status-pending { background: #ffc107; color: #000; }
+    .status-accepted { background: #17a2b8; color: #fff; }
+    .status-completed { background: #28a745; color: #fff; }
+    .status-fraud { background: #dc3545; color: #fff; }
   </style>
 </head>
 <body>
 
-<!-- NAVBAR -->
-<nav class="navbar navbar-expand-lg navbar-light px-4 py-2">
-  <a class="navbar-brand fw-bold text-dark" href="#">Hospital Dashboard</a>
-  <div class="ms-auto d-flex gap-2">
-    <a href="{% url 'medical:hospital_register_driver' %}" class="btn btn-outline-primary">➕ Register Ambulance Driver</a>
-    <a href="{% url 'medical:medical_change_password' %}" class="btn btn-outline-dark">Change Password</a>
-    <a href="{% url 'medical:medical_logout' %}" class="btn btn-dark">Logout</a>
+<!-- Navbar (dev16-asfiya priority) -->
+<nav class="navbar navbar-expand-lg navbar-dark px-4">
+  <a class="navbar-brand fw-bold text-white" href="#">🏥 {{ hospital.name }}</a>
+  <div class="ms-auto">
+    <a href="{% url 'medical:register_driver' %}" class="btn btn-success ml-2">
+      ➕ Register Driver
+    </a>
+    <a href="{% url 'medical:medical_change_password' %}" class="btn btn-outline-light me-2">Change Password</a>
+    <a href="{% url 'medical:medical_logout' %}" class="btn btn-light">Logout</a>
   </div>
 </nav>
 
-<!-- DASHBOARD CONTENT -->
+<!-- Dashboard -->
 <div class="dashboard">
-  <!-- LEFT PANEL -->
- {% if messages %}
-  <div id="flash-message-container" class="position-fixed top-50 start-50 translate-middle p-3" style="z-index: 1055;">
-
-    {% for message in messages %}
-      <div class="toast align-items-center text-bg-{{ message.tags }} border-0 show" role="alert" aria-live="assertive" aria-atomic="true">
-        <div class="d-flex">
-          <div class="toast-body">
-            {{ message }}
-          </div>
-          <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
-        </div>
-      </div>
-    {% endfor %}
+  <div class="left-panel">
+    <h4 class="mb-3 text-primary fw-bold">📡 Live Medical Reports</h4>
+    <div id="report-list"></div>
   </div>
-{% endif %}
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script>
-  // Automatically fade out toasts after 3 seconds
-  setTimeout(() => {
-    const toastElList = document.querySelectorAll('.toast');
-    toastElList.forEach(toastEl => {
-      const toast = bootstrap.Toast.getOrCreateInstance(toastEl);
-      toast.hide();
-    });
-  }, 3000);
-</script>
+  <div class="right-panel" id="map"></div>
+</div>
 
-
-
-<div class="left-panel">
-    <h4 class="text-danger fw-bold">Assigned Medical Reports</h4>
-
-    {% for report in reports %}
-      {% if report.assigned_hospital == None or report.assigned_hospital.id == current_hospital.id %}
-      <div class="report-card">
-        <p class="card-title">{{ report.description }}</p>
-        <strong>Location:</strong> {{ report.location.address }}<br>
-        <a class="btn btn-sm btn-outline-primary my-2"
-           href="https://www.google.com/maps/search/?api=1&query={{ report.location.latitude }},{{ report.location.longitude }}"
-           target="_blank">📍 View on Map</a>
-
-        <a class="btn btn-sm btn-outline-info my-1" href="{% url 'medical:view_user_info' report.submitted_by.id %}">👤 View User Info</a>
-
-        <form method="POST" action="{% url 'medical:assign_medical_report' report.id %}">
-          {% csrf_token %}
-          <button class="btn btn-sm btn-outline-success mt-2">🚑 Assign Nearest Driver</button>
-        </form>
-
-        <p class="mt-2 mb-1"><strong>Status:</strong> {{ report.status|title }}</p>
+<!-- User Info Modal -->
+<div class="modal fade" id="userInfoModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">👤 User Info</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
-      {% endif %}
-    {% endfor %}
-  </div>
-
-  <!-- RIGHT PANEL: MAP -->
-  <div class="right-panel">
-    <div id="map"></div>
+      <div class="modal-body" id="userInfoContent">
+        <div class="text-center"><div class="spinner-border"></div></div>
+      </div>
+    </div>
   </div>
 </div>
 
-<!-- SCRIPTS -->
+<!-- Assign Driver Modal -->
+<div class="modal fade" id="assignDriverModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-warning">
+        <h5 class="modal-title">🚑 Assign Driver</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+
+      <!-- content to be replaced dynamically -->
+      <div class="modal-body">
+        <input type="hidden" id="assignReportId">
+        <div id="assignDriverContent">
+          <div class="text-center"><div class="spinner-border"></div></div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-warning" id="confirmAssignBtn" onclick="confirmAssignDriver()" disabled>Assign</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Scripts -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+
 <script>
-  document.addEventListener("DOMContentLoaded", function () {
-    const map = L.map('map').setView([23.6850, 90.3563], 7); // Centered on Bangladesh
+const firebaseConfig = {
+  apiKey: "AIzaSyCAjy_k2A_av7SDX2s40j5LDDHo9C23A0U",
+  authDomain: "shurokkha-d4430.firebaseapp.com",
+  projectId: "shurokkha-d4430",
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(map);
+const hospitalId = "{{ hospital.hospital_id }}";
+console.log("🏥 Hospital ID:", hospitalId);
 
-    const driverIcon = L.icon({
-      iconUrl: "{% static 'images/ambulance.png' %}",
-      iconSize: [30, 30],
-      iconAnchor: [15, 30],
-      popupAnchor: [0, -28]
+// Safe fallback if location is missing
+const lat = {{ hospital.location.latitude|default:"23.8103" }};
+const lng = {{ hospital.location.longitude|default:"90.4125" }};
+
+const reportList = document.getElementById("report-list");
+
+let map = L.map("map").setView([lat, lng], 12);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(map);
+L.marker([lat, lng]).addTo(map).bindPopup("<strong>{{ hospital.name }}</strong>").openPopup();
+
+let markers = [];
+
+function getCookie(name) {
+  const cookies = document.cookie.split(';');
+  for (let cookie of cookies) {
+    const [key, val] = cookie.trim().split('=');
+    if (key === name) return decodeURIComponent(val);
+  }
+  return null;
+}
+
+function getTimeAgo(ts) {
+  if (!ts) return 'N/A';
+  const now = new Date();
+  const diff = Math.floor((now - ts) / 1000);
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+function updateStatus(reportId, status) {
+  fetch("/medical/update-status/", {
+    method: "POST",
+    headers: {
+      "X-CSRFToken": getCookie("csrftoken"),
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: `report_id=${reportId}&status=${status}`
+  });
+
+  db.collection("hospital_inbox").doc(hospitalId).collection("reports").doc(String(reportId)).update({
+    status: status,
+    updated_at: firebase.firestore.FieldValue.serverTimestamp()
+  });
+
+  db.collection("medical_reports").doc(String(reportId)).update({
+    status: status,
+    updated_at: firebase.firestore.FieldValue.serverTimestamp()
+  });
+}
+
+// Updated User Info Modal logic
+function showUserInfo(userId) {
+  const modal = new bootstrap.Modal(document.getElementById("userInfoModal"));
+  const modalContent = document.getElementById("userInfoContent");
+  modalContent.innerHTML = '<div class="text-center"><div class="spinner-border"></div></div>';
+  modal.show();
+  fetch(`/medical/api/user-info/${userId}/`)
+    .then(res => res.json())
+    .then(data => {
+      const u = data.user;
+      modalContent.innerHTML = `
+        <p><strong>Name:</strong> ${u.first_name} ${u.last_name}</p>
+        <p><strong>Email:</strong> ${u.email}</p>
+        <p><strong>Phone:</strong> ${u.phone_number}</p>
+        <p><strong>Blood Group:</strong> ${u.blood_group}</p>
+        <p><strong>Rating:</strong> <span class="badge bg-success">${u.rating}</span></p>
+        <p><strong>Emergency Contact 1:</strong> ${u.emergency_contact_1 || 'N/A'}</p>
+        <p><strong>Emergency Contact 2:</strong> ${u.emergency_contact_2 || 'N/A'}</p>
+        <p><strong>Emergency Contact 3:</strong> ${u.emergency_contact_3 || 'N/A'}</p>
+        <p><strong>Allergies:</strong> ${u.allergies || 'None Reported'}</p>
+        <p><strong>Health Conditions:</strong> ${u.health_conditions || 'None Reported'}</p>
+      `;
+    })
+    .catch(() => {
+      modalContent.innerHTML = '<div class="alert alert-danger">❌ Failed to load user info</div>';
+    });
+}
+
+function showAssignDriverModal(reportId) {
+  const modal = new bootstrap.Modal(document.getElementById("assignDriverModal"));
+  const content = document.getElementById("assignDriverContent");
+  const confirmBtn = document.getElementById("confirmAssignBtn");
+
+  if (!content) {
+    console.error("❌ assignDriverContent not found!");
+    return;
+  }
+  content.innerHTML = `<div class="text-center"><div class="spinner-border"></div></div>`;
+  confirmBtn.disabled = true;
+
+  const input = document.getElementById("assignReportId");
+  if (!input) {
+    console.error("❌ assignReportId input not found!");
+    return;
+  }
+  input.value = reportId;
+
+  fetch(`/medical/api/drivers-by-distance/${reportId}/`)
+    .then(res => res.json())
+    .then(data => {
+      if (data.success && data.drivers.length > 0) {
+        let listHtml = '<ul class="list-group">';
+        data.drivers.forEach(driver => {
+          listHtml += `
+            <li class="list-group-item">
+              <input class="form-check-input me-2" type="radio" name="selectedDriver" value="${driver.id}" data-name="${driver.first_name} ${driver.last_name}" onclick="enableDriverAssign()" />
+              ${driver.first_name} ${driver.last_name} - ${driver.phone_number}
+              <span class="badge bg-secondary float-end">${driver.distance} km</span>
+            </li>
+          `;
+        });
+        listHtml += '</ul>';
+        content.innerHTML = listHtml;
+      } else {
+        content.innerHTML = `<div class="alert alert-warning">No available drivers</div>`;
+      }
+    })
+    .catch(() => {
+      content.innerHTML = `<div class="alert alert-danger">Failed to load drivers.</div>`;
     });
 
-    {% for driver in drivers %}
-      {% if driver.latitude and driver.longitude %}
-        L.marker([{{ driver.latitude }}, {{ driver.longitude }}], { icon: driverIcon })
-          .addTo(map)
-          .bindPopup(`
-            <strong>🚑 Driver #{{ driver.unit_id }}</strong><br/>
-            Status: {{ driver.is_available|yesno:"Available,Busy" }}
-          `);
-      {% endif %}
-    {% endfor %}
-  });
-</script>
+  modal.show();
+}
 
+function enableDriverAssign() {
+  document.getElementById("confirmAssignBtn").disabled = false;
+}
+
+function confirmAssignDriver() {
+  const reportId = document.getElementById("assignReportId").value;
+  const selectedRadio = document.querySelector('input[name="selectedDriver"]:checked');
+  const driverId = selectedRadio?.value;
+  const driverName = selectedRadio?.dataset.name;
+  const csrf = getCookie("csrftoken");
+
+  if (!driverId) {
+    alert("Please select a driver first.");
+    return;
+  }
+
+  fetch("/medical/api/assign-driver/", {
+    method: "POST",
+    headers: {
+      "X-CSRFToken": csrf,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ report_id: reportId, driver_id: driverId })
+  })
+  .then(res => res.json())
+  .then(async data => {
+    if (data.success) {
+      const driverUnitId = data.unit_id;
+
+      // Update Firestore documents
+      await db.collection("medical_reports").doc(String(reportId)).update({
+        assigned_driver_id: driverId,
+        assigned_driver_name: data.driver_name,
+        assigned_driver_unit_id: driverUnitId,
+        status: "accepted",
+        assigned_hospital_id: hospitalId,
+        updated_at: firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      await db.collection("hospital_inbox").doc(hospitalId).collection("reports").doc(String(reportId)).update({
+        assigned_driver_id: driverId,
+        assigned_driver_name: data.driver_name,
+        assigned_driver_unit_id: driverUnitId,
+        status: "accepted",
+        assigned_hospital_id: hospitalId,
+        updated_at: firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      // Close Modal
+      bootstrap.Modal.getInstance(document.getElementById("assignDriverModal")).hide();
+      alert("✅ Driver assigned and status updated!");
+
+      // Replace "Assign Driver" button with assigned info
+      const reportCard = document.querySelector(`[data-report-id="${reportId}"]`);
+      if (reportCard) {
+        const btnContainer = reportCard.querySelector(".assign-button-container");
+        if (btnContainer) {
+          btnContainer.innerHTML = `
+            <span class="badge bg-success">
+              ✅ Assigned to: ${driverName} ${driverUnitId ? `(Unit ${driverUnitId})` : ''}
+            </span>
+          `;
+        }
+      }
+
+    } else {
+      alert("❌ Assignment failed: " + data.error);
+    }
+  })
+  .catch(err => {
+    alert("❌ Network error: " + err.message);
+  });
+}
+
+// Firestore Listener
+const inboxRef = db.collection("hospital_inbox").doc(hospitalId).collection("reports");
+inboxRef.onSnapshot(snapshot => {
+  console.log("📡 Hospital-specific inbox snapshot received");
+  reportList.innerHTML = "";
+  markers.forEach(m => map.removeLayer(m));
+  markers = [];
+
+  snapshot.forEach(doc => {
+    const r = doc.data();
+    if (!["pending", "accepted"].includes(r.status)) return;
+
+    const timestamp = r.timestamp?.toDate?.() || new Date();
+
+    const card = document.createElement("div");
+    card.className = "report-card";
+    card.setAttribute("data-report-id", r.report_id);
+    card.innerHTML = `
+      <div class="d-flex justify-content-between align-items-start">
+        <h6>${r.description}</h6>
+        <small class="text-muted">${getTimeAgo(timestamp)}</small>
+      </div>
+      <p class="mb-1"><strong>Address:</strong> ${r.address}</p>
+      <p class="mb-1"><strong>AI Category:</strong> ${r.category}</p>
+      <p class="mb-1"><strong>Status:</strong> <span class="status-badge status-${r.status}">${r.status}</span></p>
+      <div class="mb-2">
+        <button class="btn btn-sm btn-outline-info" onclick="showUserInfo('${r.user_id}')">👤 View User</button>
+        <div class="assign-button-container">
+          ${r.assigned_driver_name ? `
+            <span class="badge bg-success">
+              ✅ Assigned to: ${r.assigned_driver_name}${r.assigned_driver_unit_id ? ` (Unit ${r.assigned_driver_unit_id})` : ''}
+            </span>` : `
+            <button class="btn btn-sm btn-outline-warning" onclick="showAssignDriverModal('${r.report_id}')">🚑 Assign Driver</button>
+          `}
+        </div>
+      </div>
+      <select class="form-select form-select-sm" onchange="updateStatus('${r.report_id}', this.value)">
+        <option selected disabled>Change Status</option>
+        <option value="accepted">Accepted</option>
+        <option value="completed">Completed</option>
+        <option value="fraud">Fraud</option>
+      </select>
+    `;
+    reportList.appendChild(card);
+
+    // Add marker and popup for every visible case
+    if (r.latitude && r.longitude) {
+      const marker = L.marker([r.latitude, r.longitude])
+        .addTo(map)
+        .bindPopup(`<strong>${r.description}</strong><br>${r.address}`);
+      markers.push(marker);
+    }
+  });
+});
+</script>
 </body>
 </html>

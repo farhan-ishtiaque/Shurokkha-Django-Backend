@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 {% load static %}
 <html lang="en">
@@ -13,11 +14,11 @@
     .dashboard { display: flex; flex-wrap: wrap; height: 100vh; }
     .left-panel { width: 100%; max-width: 50%; overflow-y: auto; padding: 20px; border-right: 1px solid #ccc; background: #ffffff; }
     .right-panel { flex: 1; height: 100%; }
-    .report-card { 
-      border: 1px solid #ddd; 
-      padding: 15px; 
-      border-radius: 10px; 
-      margin-bottom: 15px; 
+    .report-card {
+      border: 1px solid #ddd;
+      padding: 15px;
+      border-radius: 10px;
+      margin-bottom: 15px;
       background-color: #fefefe;
       transition: all 0.3s ease;
       animation: slideInLeft 0.5s ease-out;
@@ -43,7 +44,7 @@
     }
     #map { width: 100%; height: 100%; }
     .card-title { font-size: 1.1rem; font-weight: 600; }
-    
+
     /* Status badges */
     .status-badge {
       padding: 4px 8px;
@@ -56,29 +57,29 @@
     .status-accepted { background-color: #d1ecf1; color: #0c5460; }
     .status-completed { background-color: #d4edda; color: #155724; }
     .status-fraud { background-color: #f8d7da; color: #721c24; }
-    
+
     /* Animations */
     @keyframes slideInLeft {
       from { opacity: 0; transform: translateX(-20px); }
       to { opacity: 1; transform: translateX(0); }
     }
-    
+
     @keyframes pulse {
       0% { transform: scale(1); }
       50% { transform: scale(1.05); }
       100% { transform: scale(1); }
     }
-    
+
     .new-report {
       animation: pulse 1s ease-in-out 3;
     }
-    
+
     /* Loading spinner */
     .spinner-border-sm {
       width: 1rem;
       height: 1rem;
     }
-    
+
     /* Real-time indicator */
     .realtime-indicator {
       display: inline-block;
@@ -89,7 +90,7 @@
       margin-right: 5px;
       animation: blink 2s infinite;
     }
-    
+
     @keyframes blink {
       0%, 50% { opacity: 1; }
       51%, 100% { opacity: 0.3; }
@@ -116,7 +117,7 @@
       <span class="realtime-indicator"></span>
       Fire Reports (Real-time)
     </h4>
-    
+
     <!-- Container for all reports -->
     <div id="all-reports">
       <!-- Reports will be dynamically loaded here -->
@@ -217,7 +218,7 @@
     // Function to create report card HTML
     function createReportCard(report) {
       const timeAgo = getTimeAgo(report.timestamp);
-      
+
       return `
         <div class="report-card new-report" data-id="${report.id}" data-source="firebase" onclick="centerMapOnReport('${report.id}', ${report.latitude}, ${report.longitude})" style="cursor: pointer;">
           <div class="d-flex justify-content-between align-items-start mb-2">
@@ -524,28 +525,44 @@
         `;
       }
     };
-    
-    // Function to update report status
+
+    // Function to update report status in both Django (MySQL) and Firebase
     window.updateReportStatus = async function(reportId, newStatus) {
       if (!newStatus) return;
-      
+
       try {
-        console.log(`🔄 Updating report ${reportId} status to ${newStatus}`);
-        
-        // Update in Firebase
+        console.log(`🔄 Updating report ${reportId} to ${newStatus} in Django & Firebase`);
+
+        // 1. First, update MySQL via Django
+        const djangoResponse = await fetch('/fire/update-status/', {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': getCookie('csrftoken'),
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          body: `report_id=${encodeURIComponent(reportId)}&status=${encodeURIComponent(newStatus)}`
+        });
+
+        if (!djangoResponse.ok) {
+          throw new Error('Failed to update Django/MySQL');
+        }
+
+        console.log(`✅ Status updated in Django for report ${reportId}`);
+
+        // 2. Now update in Firebase
         await db.collection("fire_reports").doc(reportId).update({
           status: newStatus,
           updated_at: firebase.firestore.FieldValue.serverTimestamp()
         });
-        
-        console.log(`✅ Report ${reportId} status updated to ${newStatus}`);
-        
-        // Show success notification
-        showNewReportNotification(`Report status updated to ${newStatus}`);
-        
+
+        console.log(`✅ Status updated in Firebase for report ${reportId}`);
+
+        // 3. Show notification
+        showNewReportNotification(`Status changed to "${newStatus}" for report`);
+
       } catch (error) {
-        console.error('❌ Error updating report status:', error);
-        alert('Failed to update report status. Please try again.');
+        console.error('❌ Error updating status:', error);
+        alert('Failed to update status. Please try again.');
       }
     };
 
@@ -765,3 +782,4 @@
 </script>
 </body>
 </html>
+```

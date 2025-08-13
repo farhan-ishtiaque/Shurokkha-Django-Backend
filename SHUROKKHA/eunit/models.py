@@ -9,6 +9,7 @@ class eunitDriver(models.Model):
     password = models.CharField(max_length=100,default='eunit123')
     hospital = models.ForeignKey(Hospital, on_delete=models.CASCADE, null=True, blank=True)
     fire= models.ForeignKey(FireStation, on_delete=models.CASCADE, null=True, blank=True)
+    police= models.ForeignKey(PoliceStation, on_delete=models.CASCADE, null=True, blank=True)
     unit_id = models.IntegerField( unique=True)
     address = models.TextField()
     latitude = models.FloatField(null=True, blank=True)
