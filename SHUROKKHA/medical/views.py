@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from emergencyReport.models import MedicalReport
 from app_auth.models import AppUser  
 from eunit.models import eunitDriver
+from eunit.firestore_sync import sync_driver_assignment_to_firestore
 from geopy.distance import distance as geopy_distance
 from django.http import HttpResponse
 
@@ -205,6 +206,14 @@ def assign_medical_report(request, report_id):
         messages.error(request, "❌ No available drivers found for this report.")
         return redirect('medical:medical_dashboard')
 
+    # Check if the closest driver is actually available for assignment
+    from eunit.utils import is_driver_available_for_assignment
+    is_available, message, current_assignment = is_driver_available_for_assignment(closest_driver.id)
+    
+    if not is_available:
+        messages.error(request, f"❌ Driver assignment failed: {message}")
+        return redirect('medical:medical_dashboard')
+
     # Assign hospital and driver
     report.assigned_hospital = hospital
     report.assigned_driver = closest_driver
@@ -214,6 +223,17 @@ def assign_medical_report(request, report_id):
     # Mark driver as unavailable
     closest_driver.is_available = False
     closest_driver.save()
+
+    # Sync to Firestore
+    try:
+        from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
+        sync_driver_assignment_to_firestore(report, 'medical', closest_driver)
+        # Update driver location to show as on-duty
+        sync_driver_location_to_firestore(closest_driver, is_available=False, on_duty=True)
+    except Exception as e:
+        print(f"Firestore sync failed: {e}")
+    except Exception as e:
+        print(f"Firestore sync failed: {e}")
 
     messages.success(request, f"✅ Driver {closest_driver.first_name} assigned successfully.")
     return redirect('medical:medical_dashboard')

@@ -19,7 +19,7 @@ from deepface import DeepFace
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework import status
-from .serializers import AppUserSerializer  # Update path as needed
+from .serializers import AppUserSerializer
 
 def calculate_similarity_score(result):
     distance = result.get('distance', 1.0)

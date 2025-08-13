@@ -12,6 +12,7 @@ from police.models import PoliceStation
 from geopy.distance import distance as geopy_distance
 from firebase_admin import firestore
 from SHUROKKHA.firebase_config import db
+from eunit.firestore_sync import create_report_in_firestore
 
 from .utils import classify_medical_case  # Ensure this exists
 
@@ -95,19 +96,11 @@ def create_fire_report(request):
             status="pending",
         )
 
-        # Save to Firestore
-        db.collection("fire_reports").document(str(report.id)).set({
-            "description": description,
-            "address": address,
-            "latitude": latitude,
-            "longitude": longitude,
-            "timestamp": firestore.SERVER_TIMESTAMP,
-            "status": "pending",
-            "user_id": user.id,
-             "assigned_station": assigned_station.name if assigned_station else None,
-             "assigned_station_id": assigned_station.station_id if assigned_station else None,
-            "rating": user.rating,
-            })
+        # Save to Firestore using sync function
+        try:
+            create_report_in_firestore(report, 'fire')
+        except Exception as e:
+            print(f"Firestore sync failed: {e}")
 
         response = {
             "message": "Report created successfully",
@@ -186,6 +179,12 @@ def create_medical_report(request):
             category=category,
             ai_advice=advice 
         )
+
+        # Save to Firestore using sync function
+        try:
+            create_report_in_firestore(report, 'medical')
+        except Exception as e:
+            print(f"Firestore sync failed: {e}")
 
         response = {
             'message': 'Medical report submitted successfully',
@@ -290,27 +289,11 @@ def create_police_report(request):
             status="pending"
         )
 
-        # Save to Firebase for real-time updates
+        # Save to Firestore using sync function
         try:
-            doc_ref = db.collection('police_reports').document(str(police_report.id))
-            doc_ref.set({
-                'report_id': police_report.id,
-                'description': description,
-                'latitude': latitude,
-                'longitude': longitude,
-                'address': address,
-                'anonymous': anonymous,
-                'submitted_by': None if anonymous else user.username,
-                'assigned_station': assigned_station.name if assigned_station else None,
-                'status': 'pending',
-                'timestamp': firestore.SERVER_TIMESTAMP,
-                'media_attached': media_file is not None,
-                'distance_km': distance_km,
-                'user_rating': user.rating if not anonymous else None
-            })
-        except Exception as firebase_error:
-            print(f"Firebase error: {firebase_error}")
-            # Continue even if Firebase fails
+            create_report_in_firestore(police_report, 'police')
+        except Exception as e:
+            print(f"Firestore sync failed: {e}")
 
         return JsonResponse({
             'success': True,
