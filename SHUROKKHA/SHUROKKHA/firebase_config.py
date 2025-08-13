@@ -1,11 +1,15 @@
+import os
 import firebase_admin
 from firebase_admin import credentials, firestore
 
-# Path to the downloaded JSON key
-cred = credentials.Certificate("shurokkha-d4430-firebase-adminsdk-fbsvc-e310e76343.json")
+# Get the absolute path to the JSON file
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FIREBASE_KEY_PATH = os.path.join(BASE_DIR, 'serviceAccountKey.json')
 
-# Initialize Firebase app once
-firebase_admin.initialize_app(cred)
+# Initialize Firebase Admin SDK
+if not firebase_admin._apps:
+    cred = credentials.Certificate(FIREBASE_KEY_PATH)
+    firebase_admin.initialize_app(cred)
 
 # Firestore client
 db = firestore.client()

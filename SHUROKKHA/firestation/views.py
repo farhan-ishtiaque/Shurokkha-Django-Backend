@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect
 from .models import FireStation
 from eunit.models import eunitDriver
+from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
 from django.contrib import messages
 from .forms import FireStationForm
 from django.contrib.auth.decorators import login_required
@@ -13,7 +14,9 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 import json
 from datetime import datetime
+
 from app_auth.models import AppUser
+
 
 
 def fire_login_view(request):
@@ -90,6 +93,7 @@ def update_status(request):
         except FireReport.DoesNotExist:
             return JsonResponse({'success': False, 'error': 'Report not found'})
 
+
         # Update MySQL
         report.status = new_status
         report.save()
@@ -125,6 +129,7 @@ def update_status(request):
             print(f"❌ Firestore update error: {e}")
 
         return JsonResponse({'success': True})
+
 
     return JsonResponse({'success': False, 'error': 'Invalid request method'})
 
@@ -502,8 +507,14 @@ def assign_fireman_to_report(request):
         # Get the fireman and verify they belong to this station
         fireman = eunitDriver.objects.get(id=fireman_id, fire=fire_station)
         
-        if not fireman.is_available:
-            return JsonResponse({'success': False, 'error': 'Selected fireman is not available'}, status=400)
+
+        # Check if driver is available for assignment using utility function
+        from eunit.utils import is_driver_available_for_assignment
+        is_available, message, current_assignment = is_driver_available_for_assignment(fireman_id)
+        
+        if not is_available:
+            return JsonResponse({'success': False, 'error': message}, status=400)
+
         
         # Update the fire report in Django database
         from emergencyReport.models import FireReport
@@ -516,6 +527,16 @@ def assign_fireman_to_report(request):
             fireman.is_available = False
             fireman.save()
             
+
+            # Sync to Firestore using the correct function names
+            try:
+                from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
+                sync_driver_assignment_to_firestore(fire_report, 'fire', fireman)
+                # Update driver location to show as on-duty
+                sync_driver_location_to_firestore(fireman, is_available=False, on_duty=True)
+            except Exception as e:
+                print(f"Firestore sync failed: {e}")
+
         except FireReport.DoesNotExist:
             # If not found in Django, that's okay as we're mainly using Firebase
             pass
@@ -531,6 +552,7 @@ def assign_fireman_to_report(request):
         return JsonResponse({'success': False, 'error': 'Fireman or station not found'}, status=404)
     except Exception as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
+
 
 
 @csrf_exempt
@@ -620,3 +642,4 @@ def assign_nearest_station(request):
     except Exception as e:
         print(f"❌ Error in assign_nearest_station: {e}")
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
+

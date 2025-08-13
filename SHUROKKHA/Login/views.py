@@ -819,6 +819,14 @@ class TaskViewSet(viewsets.ModelViewSet):
 def live_map_view(request):
     return render(request, 'login/live_map.html')
 
+from django.shortcuts import get_object_or_404, redirect
+from django.contrib import messages
+from emergencyReport.models import MedicalReport
+from eunit.models import eunitDriver
+from eunit.firestore_sync import sync_driver_assignment_to_firestore
+from geopy.distance import geodesic as geopy_distance
+from django.contrib.auth.decorators import login_required
+from django.views.decorators.csrf import csrf_exempt
 
 
 @csrf_exempt
@@ -856,6 +864,14 @@ def assign_medical_report(request, report_id):
     )
     distance_km = geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km
     print(f" Closest driver: {closest_driver.username} at {distance_km:.2f} km")
+
+    # Check if driver is available for assignment
+    from eunit.utils import is_driver_available_for_assignment
+    is_available, message, current_assignment = is_driver_available_for_assignment(closest_driver.id)
+    
+    if not is_available:
+        messages.error(request, f"❌ Driver assignment failed: {message}")
+        return redirect('operator_dashboard')
 
     # Assign driver to report
     report.assigned_driver = closest_driver
@@ -902,12 +918,31 @@ def assign_medical_report(request, report_id):
         "assignment_timestamp": firestore.SERVER_TIMESTAMP,
     })
 
+    # Sync to Firestore
+    try:
+        from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
+        sync_driver_assignment_to_firestore(report, 'medical', closest_driver)
+        # Update driver location to show as on-duty
+        sync_driver_location_to_firestore(closest_driver, is_available=False, on_duty=True)
+    except Exception as e:
+        print(f"Firestore sync failed: {e}")
+
     messages.success(
         request,
         f"Assigned driver {closest_driver.username} (distance: {distance_km:.2f} km)"
     )
 
     return redirect('operator_dashboard')
+
+from emergencyReport.models import FireReport
+from eunit.models import eunitDriver
+from eunit.firestore_sync import sync_driver_assignment_to_firestore
+from geopy.distance import geodesic as geopy_distance
+from django.views.decorators.csrf import csrf_exempt
+from django.shortcuts import get_object_or_404, redirect
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+
 
 from SHUROKKHA.firebase_config import db
 @csrf_exempt
@@ -948,7 +983,20 @@ def assign_fire_report(request, report_id):
 
     assigned_station, distance_km = find_nearest_fire_station(user_lat, user_lon)
     report.assigned_station = assigned_station
-    report.status = 'pednding'
+    report.status = 'pending'
+    # Check if driver is available for assignment
+    from eunit.utils import is_driver_available_for_assignment
+    is_available, message, current_assignment = is_driver_available_for_assignment(closest_driver.id)
+    
+    if not is_available:
+        messages.error(request, f"❌ Fire driver assignment failed: {message}")
+        return redirect('operator_dashboard')
+
+    # Assign driver to report
+    report.assigned_driver = closest_driver
+    report.assigned_operator = request.user
+    report.status = 'accepted'
+
     report.operator_status = 'assigned'
     report.assigned_operator = request.user
     report.save()
@@ -966,6 +1014,21 @@ def assign_fire_report(request, report_id):
         })
 
     messages.success(request, f"Assigned to {assigned_station.name} ({distance_km} km away)")
+
+    # Sync to Firestore
+    try:
+        from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
+        sync_driver_assignment_to_firestore(report, 'fire', closest_driver)
+        # Update driver location to show as on-duty
+        sync_driver_location_to_firestore(closest_driver, is_available=False, on_duty=True)
+    except Exception as e:
+        print(f"Firestore sync failed: {e}")
+
+    messages.success(
+        request,
+        f"🔥 Assigned fire driver {closest_driver.username} (distance: {distance_km:.2f} km)"
+    )
+
 
     return redirect('operator_dashboard')
 

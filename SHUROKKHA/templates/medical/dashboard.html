@@ -30,15 +30,13 @@
 </head>
 <body>
 
-<!-- Navbar -->
+<!-- Navbar (dev16-asfiya priority) -->
 <nav class="navbar navbar-expand-lg navbar-dark px-4">
   <a class="navbar-brand fw-bold text-white" href="#">🏥 {{ hospital.name }}</a>
   <div class="ms-auto">
-
     <a href="{% url 'medical:register_driver' %}" class="btn btn-success ml-2">
-        ➕ Register Driver
+      ➕ Register Driver
     </a>
-
     <a href="{% url 'medical:medical_change_password' %}" class="btn btn-outline-light me-2">Change Password</a>
     <a href="{% url 'medical:medical_logout' %}" class="btn btn-light">Logout</a>
   </div>
@@ -66,7 +64,7 @@
     </div>
   </div>
 </div>
-<!-- ASSIGN DRIVER MODAL -->
+
 <!-- Assign Driver Modal -->
 <div class="modal fade" id="assignDriverModal" tabindex="-1">
   <div class="modal-dialog">
@@ -76,9 +74,9 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
 
-      <!-- FIXED: content to be replaced dynamically -->
+      <!-- content to be replaced dynamically -->
       <div class="modal-body">
-        <input type="hidden" id="assignReportId"> <!-- ✅ Moved here -->
+        <input type="hidden" id="assignReportId">
         <div id="assignDriverContent">
           <div class="text-center"><div class="spinner-border"></div></div>
         </div>
@@ -91,7 +89,6 @@
     </div>
   </div>
 </div>
-
 
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
@@ -129,6 +126,7 @@ function getCookie(name) {
     const [key, val] = cookie.trim().split('=');
     if (key === name) return decodeURIComponent(val);
   }
+  return null;
 }
 
 function getTimeAgo(ts) {
@@ -161,8 +159,8 @@ function updateStatus(reportId, status) {
     updated_at: firebase.firestore.FieldValue.serverTimestamp()
   });
 }
-<!-- 🔽 Just the updated User Info Modal content part inside the <script> block -->
 
+// Updated User Info Modal logic
 function showUserInfo(userId) {
   const modal = new bootstrap.Modal(document.getElementById("userInfoModal"));
   const modalContent = document.getElementById("userInfoContent");
@@ -194,37 +192,35 @@ function showAssignDriverModal(reportId) {
   const modal = new bootstrap.Modal(document.getElementById("assignDriverModal"));
   const content = document.getElementById("assignDriverContent");
   const confirmBtn = document.getElementById("confirmAssignBtn");
-if (!content) {
-  console.error("❌ assignDriverContent not found!");
-  return;
-}
-content.innerHTML = `<div class="text-center"><div class="spinner-border"></div></div>`;
 
+  if (!content) {
+    console.error("❌ assignDriverContent not found!");
+    return;
+  }
+  content.innerHTML = `<div class="text-center"><div class="spinner-border"></div></div>`;
   confirmBtn.disabled = true;
-  
-  //document.getElementById("assignReportId").value = reportId;
+
   const input = document.getElementById("assignReportId");
   if (!input) {
     console.error("❌ assignReportId input not found!");
     return;
   }
   input.value = reportId;
- fetch(`/medical/api/drivers-by-distance/${reportId}/`)
+
+  fetch(`/medical/api/drivers-by-distance/${reportId}/`)
     .then(res => res.json())
     .then(data => {
       if (data.success && data.drivers.length > 0) {
-       let listHtml = '<ul class="list-group">';
-data.drivers.forEach(driver => {
- listHtml += `
-  <li class="list-group-item">
-    <input class="form-check-input me-2" type="radio" name="selectedDriver" value="${driver.id}" data-name="${driver.first_name} ${driver.last_name}" onclick="enableDriverAssign()" />
-    ${driver.first_name} ${driver.last_name} - ${driver.phone_number}
-    <span class="badge bg-secondary float-end">${driver.distance} km</span>
-  </li>
-`;
-
-});
-
+        let listHtml = '<ul class="list-group">';
+        data.drivers.forEach(driver => {
+          listHtml += `
+            <li class="list-group-item">
+              <input class="form-check-input me-2" type="radio" name="selectedDriver" value="${driver.id}" data-name="${driver.first_name} ${driver.last_name}" onclick="enableDriverAssign()" />
+              ${driver.first_name} ${driver.last_name} - ${driver.phone_number}
+              <span class="badge bg-secondary float-end">${driver.distance} km</span>
+            </li>
+          `;
+        });
         listHtml += '</ul>';
         content.innerHTML = listHtml;
       } else {
@@ -234,7 +230,7 @@ data.drivers.forEach(driver => {
     .catch(() => {
       content.innerHTML = `<div class="alert alert-danger">Failed to load drivers.</div>`;
     });
-  
+
   modal.show();
 }
 
@@ -249,6 +245,11 @@ function confirmAssignDriver() {
   const driverName = selectedRadio?.dataset.name;
   const csrf = getCookie("csrftoken");
 
+  if (!driverId) {
+    alert("Please select a driver first.");
+    return;
+  }
+
   fetch("/medical/api/assign-driver/", {
     method: "POST",
     headers: {
@@ -261,13 +262,14 @@ function confirmAssignDriver() {
   .then(async data => {
     if (data.success) {
       const driverUnitId = data.unit_id;
-      // ✅ Update Firestore
+
+      // Update Firestore documents
       await db.collection("medical_reports").doc(String(reportId)).update({
         assigned_driver_id: driverId,
         assigned_driver_name: data.driver_name,
         assigned_driver_unit_id: driverUnitId,
         status: "accepted",
-        assigned_hospital_id: hospitalId, // <-- Set hospital assignment
+        assigned_hospital_id: hospitalId,
         updated_at: firebase.firestore.FieldValue.serverTimestamp()
       });
 
@@ -276,22 +278,22 @@ function confirmAssignDriver() {
         assigned_driver_name: data.driver_name,
         assigned_driver_unit_id: driverUnitId,
         status: "accepted",
-        assigned_hospital_id: hospitalId, // <-- Set hospital assignment
+        assigned_hospital_id: hospitalId,
         updated_at: firebase.firestore.FieldValue.serverTimestamp()
       });
 
-      // ✅ Close Modal
+      // Close Modal
       bootstrap.Modal.getInstance(document.getElementById("assignDriverModal")).hide();
       alert("✅ Driver assigned and status updated!");
 
-      // ✅ Replace "Assign Driver" button with assigned info
+      // Replace "Assign Driver" button with assigned info
       const reportCard = document.querySelector(`[data-report-id="${reportId}"]`);
       if (reportCard) {
         const btnContainer = reportCard.querySelector(".assign-button-container");
         if (btnContainer) {
           btnContainer.innerHTML = `
             <span class="badge bg-success">
-              ✅ Assigned to: ${driverName} (Unit ${driverUnitId})
+              ✅ Assigned to: ${driverName} ${driverUnitId ? `(Unit ${driverUnitId})` : ''}
             </span>
           `;
         }

@@ -20,6 +20,7 @@ path('login/', views.fire_login_view, name='fire_login'),
      path('api/test-simple/', lambda request: JsonResponse({'test': 'works'}), name='test_simple_api'),
      path('api/assign-fireman/', views.assign_fireman_to_report, name='assign_fireman_api'),
      path('api/assign-nearest-station/', views.assign_nearest_station, name='assign_nearest_station_api'),
+
      path('test-api/', lambda request: render(request, 'fire/test_api.html'), name='test_api'),
      
      # Fireman management URLs

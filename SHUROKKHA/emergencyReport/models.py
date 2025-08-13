@@ -26,7 +26,7 @@ class Location(models.Model):
     latitude = models.FloatField()
     longitude = models.FloatField()
 
-    def _str_(self):
+    def __str__(self):
         return f"{self.address} ({self.latitude}, {self.longitude})"
 
 # Fire report model
@@ -45,7 +45,7 @@ class FireReport(models.Model):
         default='registered'
     )
 
-    def _str_(self):
+    def __str__(self):
         return f"Fire Report #{self.id}"
     
 
@@ -70,7 +70,8 @@ class MedicalReport(models.Model):
      )
      ai_advice = models.TextField(null=True, blank=True)
 
-     def _str_(self):
+     def __str__(self):
+
         return f"Medical Report #{self.id}"
 
 
@@ -90,6 +91,12 @@ class PoliceReport(models.Model):
     )
     anonymous = models.BooleanField(default=False)
     media_file = models.FileField(upload_to='police_reports/', null=True, blank=True)
+    category = models.CharField(
+        max_length=20,
+        choices=CATEGORY_CHOICES,
+        default='moderate'
+    )
 
-    def _str_(self):
+    def __str__(self):
+
         return f"Police Report #{self.id}"

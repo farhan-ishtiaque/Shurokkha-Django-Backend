@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from emergencyReport.models import MedicalReport
 from app_auth.models import AppUser  
 from eunit.models import eunitDriver
+from eunit.firestore_sync import sync_driver_assignment_to_firestore
 from geopy.distance import distance as geopy_distance
 from django.http import HttpResponse
 from firebase_admin import firestore
@@ -94,6 +95,7 @@ def update_status(request):
         try:
             report = MedicalReport.objects.get(id=report_id)
         except MedicalReport.DoesNotExist:
+
             return JsonResponse({'success': False, 'error': 'Medical report not found'})
 
         hospital_id = request.session.get('hospital_id')
@@ -108,6 +110,7 @@ def update_status(request):
         # ✅ Assign hospital if report is accepted and no hospital is assigned
         if new_status == 'accepted' and report.assigned_hospital is None:
             report.assigned_hospital = hospital
+
 
         report.status = new_status
         report.save()
@@ -142,7 +145,9 @@ def update_status(request):
 
         return JsonResponse({'success': True, 'message': f'Medical report {report.id} updated to {new_status}'})
 
+
     return JsonResponse({'success': False, 'error': 'Invalid request method'})
+
 
 
 @csrf_exempt
@@ -296,6 +301,7 @@ def register_driver(request):
                 dob=dob,
                 hospital=hospital,
             )
+
             print(f"✅ Driver created: {driver.id}")
 
             # Create in Firebase
@@ -323,6 +329,7 @@ def register_driver(request):
 
             return redirect('medical:medical_dashboard')
 
+
     # GET method – prefill next unit ID
     next_unit_id = get_next_unit_id()
     return render(request, 'medical/register_driver.html', {
@@ -336,7 +343,9 @@ from django.shortcuts import get_object_or_404
 def medical_user_info_api(request, user_id):
     hospital_id = request.session.get("hospital_id")
     if not hospital_id:
+
         return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=401)
+
 
     try:
         user = AppUser.objects.get(id=user_id)
@@ -377,37 +386,50 @@ def get_sorted_drivers_by_distance(request, report_id):
     if not hospital_id:
         return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=401)
 
-    # Get the report location (user's location)
+    # Get the report & its location
     try:
-        report = MedicalReport.objects.get(id=report_id)
-        user_location = (report.location.latitude, report.location.longitude)
+        report = MedicalReport.objects.select_related('location').get(id=report_id)
     except MedicalReport.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Report not found'}, status=404)
 
+    if not report.location or report.location.latitude is None or report.location.longitude is None:
+        return JsonResponse({'success': False, 'error': 'Report location missing'}, status=400)
+
+    user_location = (report.location.latitude, report.location.longitude)
+
     try:
-        # Get all available drivers for this hospital from Firestore
-        driver_docs = db.collection("medical_drivers").where("hospital_id", "==", hospital_id).where("is_available", "==", True).stream()
+        # Fetch available drivers for this hospital from Firestore
+        driver_docs = (
+            db.collection("medical_drivers")
+              .where("hospital_id", "==", str(hospital_id))
+              .where("is_available", "==", True)
+              .stream()
+        )
 
-        driver_list = []
+        drivers = []
         for doc in driver_docs:
-            data = doc.to_dict()
-            driver_lat = data.get("location", {}).latitude if "location" in data else None
-            driver_lng = data.get("location", {}).longitude if "location" in data else None
+            data = doc.to_dict() or {}
 
-            if driver_lat is not None and driver_lng is not None:
-                distance_km = geodesic(user_location, (driver_lat, driver_lng)).km
-                driver_list.append({
-                    "id": doc.id,
-                    "first_name": data.get("first_name"),
-                    "last_name": data.get("last_name"),
-                    "phone_number": data.get("phone_number"),
-                    "unit_id": data.get("unit_id"),
-                    "distance": round(distance_km, 2)
-                })
+            # Firestore GeoPoint object (not a dict)
+            loc = data.get("location")
+            driver_lat = getattr(loc, "latitude", None)
+            driver_lng = getattr(loc, "longitude", None)
+            if driver_lat is None or driver_lng is None:
+                continue
 
-        sorted_list = sorted(driver_list, key=lambda d: d["distance"])
-        return JsonResponse({"success": True, "drivers": sorted_list})
+            distance_km = geopy_distance(user_location, (driver_lat, driver_lng)).km
+            drivers.append({
+                "id": doc.id,
+                "first_name": data.get("first_name"),
+                "last_name": data.get("last_name"),
+                "phone_number": data.get("phone_number"),
+                "unit_id": data.get("unit_id"),
+                "distance": round(distance_km, 2),
+            })
+
+        drivers.sort(key=lambda d: d["distance"])
+        return JsonResponse({"success": True, "drivers": drivers})
 
     except Exception as e:
         print(f"❌ Firebase driver fetch failed: {e}")
-        return JsonResponse({"success": False, "error": "Failed to fetch driver data from Firebase"})
+        return JsonResponse({"success": False, "error": "Failed to fetch driver data from Firebase"}, status=500)

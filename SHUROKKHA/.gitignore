@@ -7,6 +7,7 @@ env/
 env310/
 depface_env/
 
+
 # Ignore Django migrations (optional, if you regenerate them)
 *.sqlite3
 *.log
@@ -21,3 +22,7 @@ Thumbs.db
 
 # Ignore environment files
 .env
+
+
+# Firebase key (sensitive)
+serviceAccountKey.json
