@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect
 from .models import FireStation
 from eunit.models import eunitDriver
+from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
 from django.contrib import messages
 from .forms import FireStationForm
 from django.contrib.auth.decorators import login_required
@@ -510,8 +511,12 @@ def assign_fireman_to_report(request):
         # Get the fireman and verify they belong to this station
         fireman = eunitDriver.objects.get(id=fireman_id, fire=fire_station)
         
-        if not fireman.is_available:
-            return JsonResponse({'success': False, 'error': 'Selected fireman is not available'}, status=400)
+        # Check if driver is available for assignment using utility function
+        from eunit.utils import is_driver_available_for_assignment
+        is_available, message, current_assignment = is_driver_available_for_assignment(fireman_id)
+        
+        if not is_available:
+            return JsonResponse({'success': False, 'error': message}, status=400)
         
         # Update the fire report in Django database
         from emergencyReport.models import FireReport
@@ -523,6 +528,15 @@ def assign_fireman_to_report(request):
             # Mark fireman as busy
             fireman.is_available = False
             fireman.save()
+            
+            # Sync to Firestore using the correct function names
+            try:
+                from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
+                sync_driver_assignment_to_firestore(fire_report, 'fire', fireman)
+                # Update driver location to show as on-duty
+                sync_driver_location_to_firestore(fireman, is_available=False, on_duty=True)
+            except Exception as e:
+                print(f"Firestore sync failed: {e}")
             
         except FireReport.DoesNotExist:
             # If not found in Django, that's okay as we're mainly using Firebase

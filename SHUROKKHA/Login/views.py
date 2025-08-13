@@ -321,6 +321,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.contrib import messages
 from emergencyReport.models import MedicalReport
 from eunit.models import eunitDriver
+from eunit.firestore_sync import sync_driver_assignment_to_firestore
 from geopy.distance import geodesic as geopy_distance
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.csrf import csrf_exempt
@@ -360,6 +361,14 @@ def assign_medical_report(request, report_id):
     distance_km = geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km
     print(f"✅ Closest driver: {closest_driver.username} at {distance_km:.2f} km")
 
+    # Check if driver is available for assignment
+    from eunit.utils import is_driver_available_for_assignment
+    is_available, message, current_assignment = is_driver_available_for_assignment(closest_driver.id)
+    
+    if not is_available:
+        messages.error(request, f"❌ Driver assignment failed: {message}")
+        return redirect('operator_dashboard')
+
     # Assign driver to report
     report.assigned_driver = closest_driver
     report.assigned_operator = request.user
@@ -371,6 +380,15 @@ def assign_medical_report(request, report_id):
     closest_driver.is_available = False
     closest_driver.save()
 
+    # Sync to Firestore
+    try:
+        from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
+        sync_driver_assignment_to_firestore(report, 'medical', closest_driver)
+        # Update driver location to show as on-duty
+        sync_driver_location_to_firestore(closest_driver, is_available=False, on_duty=True)
+    except Exception as e:
+        print(f"Firestore sync failed: {e}")
+
     messages.success(
         request,
         f"✅ Assigned driver {closest_driver.username} (distance: {geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km:.2f} km)"
@@ -379,6 +397,7 @@ def assign_medical_report(request, report_id):
     return redirect('operator_dashboard')
 from emergencyReport.models import FireReport
 from eunit.models import eunitDriver
+from eunit.firestore_sync import sync_driver_assignment_to_firestore
 from geopy.distance import geodesic as geopy_distance
 from django.views.decorators.csrf import csrf_exempt
 from django.shortcuts import get_object_or_404, redirect
@@ -422,6 +441,14 @@ def assign_fire_report(request, report_id):
     distance_km = geopy_distance(report_location, (closest_driver.latitude, closest_driver.longitude)).km
     print(f"✅ Closest fire driver: {closest_driver.username} at {distance_km:.2f} km")
 
+    # Check if driver is available for assignment
+    from eunit.utils import is_driver_available_for_assignment
+    is_available, message, current_assignment = is_driver_available_for_assignment(closest_driver.id)
+    
+    if not is_available:
+        messages.error(request, f"❌ Fire driver assignment failed: {message}")
+        return redirect('operator_dashboard')
+
     # Assign driver to report
     report.assigned_driver = closest_driver
     report.assigned_operator = request.user
@@ -432,6 +459,15 @@ def assign_fire_report(request, report_id):
     # Mark driver as unavailable
     closest_driver.is_available = False
     closest_driver.save()
+
+    # Sync to Firestore
+    try:
+        from eunit.firestore_sync import sync_driver_assignment_to_firestore, sync_driver_location_to_firestore
+        sync_driver_assignment_to_firestore(report, 'fire', closest_driver)
+        # Update driver location to show as on-duty
+        sync_driver_location_to_firestore(closest_driver, is_available=False, on_duty=True)
+    except Exception as e:
+        print(f"Firestore sync failed: {e}")
 
     messages.success(
         request,
