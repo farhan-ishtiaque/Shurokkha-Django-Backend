@@ -259,12 +259,13 @@ console.log('🚀 Starting operator dashboard with original styling...');
 
 // Firebase Configuration
 const firebaseConfig = {
-  apiKey: "AIzaSyCAjy_k2A_av7SDX2s40j5LDDHo9C23A0U",
-  authDomain: "shurokkha-d4430.firebaseapp.com",
-  projectId: "shurokkha-d4430",
-  storageBucket: "shurokkha-d4430.appspot.com",
-  messagingSenderId: "45306577645",
-  appId: "1:45306577645:web:32ec70dd09f294073ec2e4"
+  apiKey: "AIzaSyBOBkaOREVpmD8KaaqUtFiWynwwD_8KVXg",
+      authDomain: "shurokka-new.firebaseapp.com",
+      projectId: "shurokka-new",
+      storageBucket: "shurokka-new.firebasestorage.app",
+      messagingSenderId: "989370344793",
+      appId: "1:989370344793:web:31ed648be0d225ce921848",
+      measurementId: "G-FT5FBK3CP5"
 };
 
 // Initialize Firebase (with safety check)
@@ -434,7 +435,7 @@ function addMarker(report, type) {
 // Create report card HTML (following original design)
 function createReportCard(report, type, id, filter = 'all') {
   const statusClass = `status-${report.status || 'pending'}`;
-  const icon = type === 'fire' ? '🔥' : type === 'medical' ? '🚑' : '👮';
+  const icon = type === 'fire' ? '' : type === 'medical' ? '' : '';
   
   // Check if this case has been escalated (for medical reports)
   const isEscalated = type === 'medical' ? shouldEscalateToSerious(report) : false;
@@ -446,7 +447,7 @@ function createReportCard(report, type, id, filter = 'all') {
     
     // Check for serious category or high priority (originally serious cases)
     if (report.category === 'serious' || report.priority === 'high') {
-      caseTypeBadge = '<span class="badge bg-danger ms-2">🔴 SERIOUS</span>';
+      caseTypeBadge = '<span class="badge bg-danger ms-2"> SERIOUS</span>';
     }
     // Check for moderate category or medium priority (including escalated cases)
     else if (report.category === 'moderate' || report.priority === 'medium') {
@@ -461,35 +462,39 @@ function createReportCard(report, type, id, filter = 'all') {
       <div class="d-flex justify-content-between align-items-center mb-2">
         <span class="status-badge ${statusClass}">${report.status || 'pending'}</span>
       </div>
-      <p class="mb-1"><strong>⏰ Time:</strong> ${formatTimestamp(report.timestamp)}</p>
-      ${report.category ? `<p class="mb-1"><strong>📋 Category:</strong> ${report.category}</p>` : ''}
-      ${report.priority ? `<p class="mb-1"><strong>🚨 Priority:</strong> ${report.priority}</p>` : ''}
+      <p class="mb-1"><strong> Time:</strong> ${formatTimestamp(report.timestamp)}</p>
+      ${report.category ? `<p class="mb-1"><strong> Category:</strong> ${report.category}</p>` : ''}
+      ${report.priority ? `<p class="mb-1"><strong> Priority:</strong> ${report.priority}</p>` : ''}
       ${type === 'fire' && report.rating !== undefined ? `<p class="mb-1"><strong>⭐ Rating:</strong> <span class="${report.rating < 0 ? 'text-danger' : report.rating > 0 ? 'text-success' : 'text-muted'}">${report.rating}</span></p>` : ''}
-      ${report.assigned_station_name ? `<p class="mb-1"><strong>🏢 Assigned Station:</strong> ${report.assigned_station_name}</p>` : ''}
-      ${report.assigned_driver_name ? `<p class="mb-1"><strong>🚗 Assigned Driver:</strong> ${report.assigned_driver_name}</p>` : ''}
+      ${report.assigned_station_name ? `<p class="mb-1"><strong> Assigned Station:</strong> ${report.assigned_station_name}</p>` : ''}
+      ${report.assigned_driver_name ? `<p class="mb-1"><strong> Assigned Driver:</strong> ${report.assigned_driver_name}</p>` : ''}
       <div class="mt-2">
         ${!report.assigned_operator_id ? `
           <button class="btn btn-sm btn-success me-2" onclick="assignToOperator('${type}', '${id}')">
             👤 Take Case
           </button>
         ` : `
-          <span class="badge bg-success">✅ Assigned</span>
+          <span class="badge bg-success"> Assigned</span>
         `}
         ${filter !== 'unassigned' && type === 'fire' && !report.assigned_station_id ? `
           <button class="btn btn-sm btn-outline-warning me-2" onclick="assignNearestStation('${id}', ${report.latitude}, ${report.longitude})">
-            🏢 Assign Station
+             Assign Station
           </button>
         ` : filter !== 'unassigned' && type === 'medical' && !report.assigned_driver_name && report.latitude && report.longitude ? `
           <button class="btn btn-sm btn-outline-success me-2" onclick="assignNearestMedicalDriver('${id}', ${report.latitude}, ${report.longitude})">
-            🚑 Assign Driver
+             Assign Driver
           </button>
         ` : filter !== 'unassigned' && (type === 'police') && !report.assigned_driver_name ? `
           <button class="btn btn-sm btn-outline-primary me-2" onclick="showAssignDriverModal('${type}', '${id}')">
-            🚗 Assign Driver
+             Assign Driver
+          </button>
+        ` : filter === 'unassigned' && type === 'police' ? `
+          <button class="btn btn-sm btn-warning me-2" onclick="verifyPoliceReport('${id}')">
+             Verify ML
           </button>
         ` : ''}
         <button class="btn btn-sm btn-outline-info" onclick="showReportDetails('${id}', '${type}')">
-          👁️ Details
+          Details 
         </button>
       </div>
     </div>
@@ -984,6 +989,128 @@ function showDetailModal(reportData, userData, type, reportId) {
   document.getElementById('detailModal').addEventListener('hidden.bs.modal', function() {
     this.remove();
   });
+}
+
+function verifyPoliceReport(reportId) {
+  console.log(`🔍 Starting ML verification for police report ${reportId}...`);
+  showInfo('Running ML verification, please wait...');
+  
+  // Call the ML verification endpoint
+  fetch('/api/verify-police-report-ml/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': getCookie('csrftoken')
+    },
+    body: JSON.stringify({
+      report_id: reportId
+    })
+  })
+  .then(response => response.json())
+  .then(data => {
+    if (data.success) {
+      // Show ML results in a modal
+      showMLResultModal(data.result, reportId);
+    } else {
+      showError('Verification failed: ' + data.error);
+    }
+  })
+  .catch(error => {
+    console.error('Verification error:', error);
+    showError('Error during verification. Please try again.');
+  });
+}
+
+function showMLResultModal(result, reportId) {
+  const { prediction, confidence, predicted_class } = result;
+  // CORRECT MAPPING: 0=fake, 1=genuine
+  const isGenuine = predicted_class === 1;  // Fixed: 1 means genuine, 0 means fake
+  const confidencePercent = (confidence * 100).toFixed(1);
+  
+  const modalHtml = `
+    <div class="modal fade" id="mlResultModal" tabindex="-1">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header ${isGenuine ? 'bg-success' : 'bg-warning'} text-white">
+            <h5 class="modal-title">🤖 ML Verification Result</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="text-center mb-3">
+              <div class="display-1 mb-2">
+                ${isGenuine ? '✅' : '⚠️'}
+              </div>
+              <h4 class="${isGenuine ? 'text-success' : 'text-warning'}">
+                ${isGenuine ? 'GENUINE' : 'SUSPICIOUS'}
+              </h4>
+              <p class="text-muted">Confidence: ${confidencePercent}%</p>
+            </div>
+            
+            <div class="alert ${isGenuine ? 'alert-success' : 'alert-warning'}">
+              <strong>Report ID:</strong> ${reportId}<br>
+              <strong>Prediction:</strong> ${prediction}<br>
+              <strong>Confidence Level:</strong> ${confidencePercent}%
+            </div>
+            
+            <div class="text-muted">
+              <small>
+                📝 <strong>Note:</strong> This is an AI prediction. Human judgment should be used for final verification.
+              </small>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn ${isGenuine ? 'btn-success' : 'btn-warning'}" onclick="markReportVerified('${reportId}', ${isGenuine})">
+              ${isGenuine ? '✅ Mark as Verified' : '⚠️ Flag for Review'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  
+  // Remove existing modal if any
+  const existingModal = document.getElementById('mlResultModal');
+  if (existingModal) {
+    existingModal.remove();
+  }
+  
+  // Add modal to page
+  document.body.insertAdjacentHTML('beforeend', modalHtml);
+  
+  // Show modal
+  const modal = new bootstrap.Modal(document.getElementById('mlResultModal'));
+  modal.show();
+  
+  // Clean up when modal is hidden
+  document.getElementById('mlResultModal').addEventListener('hidden.bs.modal', function() {
+    this.remove();
+  });
+}
+
+function markReportVerified(reportId, isGenuine) {
+  console.log(`Marking report ${reportId} as ${isGenuine ? 'verified' : 'flagged'}...`);
+  
+  // Update the report status in Firebase
+  if (db) {
+    db.collection('police_reports').doc(reportId).update({
+      verification_status: isGenuine ? 'verified' : 'flagged',
+      verification_time: firebase.firestore.FieldValue.serverTimestamp(),
+      verified_by: '{{ request.user.username }}'
+    }).then(() => {
+      showSuccess(`Report ${reportId} has been ${isGenuine ? 'verified' : 'flagged for review'}!`);
+      // Close the modal
+      const modal = bootstrap.Modal.getInstance(document.getElementById('mlResultModal'));
+      modal.hide();
+      // Refresh data
+      loadRealData();
+    }).catch((error) => {
+      console.error('Error updating verification status:', error);
+      showError('Error updating verification status.');
+    });
+  } else {
+    showError('Firebase not connected. Cannot update status.');
+  }
 }
 
 function assignNearestStation(reportId, latitude, longitude) {

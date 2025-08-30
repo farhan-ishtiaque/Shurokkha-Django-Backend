@@ -3,7 +3,7 @@ from django.contrib.auth import views as auth_views
 from . import views
 from django.contrib.auth.views import LogoutView
 from rest_framework.routers import DefaultRouter
-from .views import add_police_station,police_station_list,TaskViewSet,fire_station_list,add_fire_station
+from .views import add_police_station,police_station_list,TaskViewSet,fire_station_list,add_fire_station,verify_police_report_ml
 router = DefaultRouter() #registering default api routes from view set
 router.register(r'tasks', TaskViewSet)
 from rest_framework_simplejwt.views import (
@@ -12,6 +12,7 @@ from rest_framework_simplejwt.views import (
 )
 
 urlpatterns = [
+path('api/verify-police-report-ml/', verify_police_report_ml, name='verify_police_report_ml'),
     path('add-fire-station/', views.add_fire_station, name='add_fire_station'),
     path('fire-stations/', views.fire_station_list, name='fire_station_list'),
     path('police-stations/', views.police_station_list, name='police_station_list'),

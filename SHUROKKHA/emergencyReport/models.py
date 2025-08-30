@@ -91,12 +91,6 @@ class PoliceReport(models.Model):
     )
     anonymous = models.BooleanField(default=False)
     media_file = models.FileField(upload_to='police_reports/', null=True, blank=True)
-    category = models.CharField(
-        max_length=20,
-        choices=CATEGORY_CHOICES,
-        default='moderate'
-    )
-
     def __str__(self):
 
         return f"Police Report #{self.id}"

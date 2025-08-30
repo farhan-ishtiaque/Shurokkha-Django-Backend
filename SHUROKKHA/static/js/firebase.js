@@ -3,12 +3,13 @@ import { initializeApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCAjy_k2A_av7SDX2s40j5LDDHo9C23A0U",
-  authDomain: "shurokkha-d4430.firebaseapp.com",
-  projectId: "shurokkha-d4430",
-  storageBucket: "shurokkha-d4430.firebasestorage.app",
-  messagingSenderId: "45306577645",
-  appId: "1:45306577645:web:32ec70dd09f294073ec2e4"
+  apiKey: "AIzaSyBOBkaOREVpmD8KaaqUtFiWynwwD_8KVXg",
+  authDomain: "shurokka-new.firebaseapp.com",
+  projectId: "shurokka-new",
+  storageBucket: "shurokka-new.firebasestorage.app",
+  messagingSenderId: "989370344793",
+  appId: "1:989370344793:web:31ed648be0d225ce921848",
+  measurementId: "G-FT5FBK3CP5"
 };
 
 const app = initializeApp(firebaseConfig);

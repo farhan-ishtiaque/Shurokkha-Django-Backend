@@ -111,6 +111,17 @@ def update_status(request):
         if new_status == 'accepted' and report.assigned_hospital is None:
             report.assigned_hospital = hospital
 
+            # ✅ If completed, mark driver available in MySQL and Firestore
+            if new_status == 'completed' and report.assigned_driver:
+                driver = report.assigned_driver
+                driver.is_available = True
+                driver.save()
+                try:
+                    db.collection('medical_drivers').document(str(driver.id)).update({
+                        'is_available': True
+                    })
+                except Exception as e:
+                    print(f"❌ Firestore driver availability update failed: {e}")
 
         report.status = new_status
         report.save()
@@ -122,9 +133,10 @@ def update_status(request):
                 'updated_at': firestore.SERVER_TIMESTAMP,
             }
 
-            # 🔁 Only set assigned_hospital_id if accepted
+            # 🔁 Set hospital assignment data if accepted  
             if new_status == 'accepted':
                 update_data['assigned_hospital_id'] = hospital.hospital_id
+                update_data['assigned_hospital_name'] = hospital.name  # Add hospital name
 
             db.collection('medical_reports').document(str(report.id)).update(update_data)
 
@@ -188,6 +200,7 @@ def assign_driver(request):
                 'assigned_driver_unit_id': driver.unit_id,
                 'status': 'accepted',
                 'assigned_hospital_id': report.assigned_hospital.hospital_id,
+                'assigned_hospital_name': report.assigned_hospital.name,  # Add hospital name
                 'updated_at': firestore.SERVER_TIMESTAMP,
             })
 

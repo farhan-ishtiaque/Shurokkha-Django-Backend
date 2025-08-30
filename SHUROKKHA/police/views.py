@@ -283,7 +283,6 @@ from django.http import JsonResponse
 from emergencyReport.models import PoliceReport
 from firebase_admin import firestore
 import traceback
-
 @csrf_exempt
 def update_police_status(request):
     if request.method != 'POST':
@@ -310,17 +309,40 @@ def update_police_status(request):
             user.rating -= 1
         user.save()
 
-    # Update Firestore
+    # If status is completed, set assigned driver as available in both MySQL and Firestore
+    if new_status == 'completed' and report.assigned_driver:
+        # MySQL: Set driver available
+        driver = report.assigned_driver
+        driver.is_available = True
+        driver.save()
+
+        # Firestore: Set driver available
+        try:
+            db = firestore.client()
+            driver_doc_ref = db.collection('eunit_drivers').document(str(driver.id))
+            driver_doc_ref.update({'is_available': True})
+            print(f" Firestore: Driver {driver.id} marked as available")
+        except Exception as fe:
+            print(f" Firestore driver update error: {fe}")
+
+    # Update Firestore police_reports
     try:
         db = firestore.client()
         doc_ref = db.collection('police_reports').document(str(report.id))
+        user_rating = None
+        if report.submitted_by:
+            user_rating = report.submitted_by.rating
         doc_ref.update({
             'status': new_status,
-            'updated_at': firestore.SERVER_TIMESTAMP
+            'updated_at': firestore.SERVER_TIMESTAMP,
+            'anonymous': report.anonymous,
+            'user_rating': user_rating,
+            'assigned_station_id': str(report.assigned_station.station_id) if report.assigned_station else None
         })
-        print(f"✅ Firestore updated for police report {report.id}")
+        print(f" Firestore updated for police report {report.id}")
     except Exception as e:
-        print(f"❌ Firestore update error:", traceback.format_exc())
+        import traceback
+        print(f"Firestore update error:", traceback.format_exc())
 
     return JsonResponse({'success': True})
 from django.shortcuts import render, get_object_or_404

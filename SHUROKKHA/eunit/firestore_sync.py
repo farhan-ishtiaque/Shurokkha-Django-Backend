@@ -55,10 +55,15 @@ def sync_driver_location_to_firestore(driver, is_available=None, on_duty=False):
             'fire_station_name': getattr(driver.fire, 'name', None),
         }
 
+
         location_data = {k: v for k, v in location_data.items() if v is not None}
 
-        db.collection('unit_locations').document(str(driver.id)).set(location_data, merge=True)
-        logger.info(f"Synced driver {driver.id} location to Firestore")
+        # Only update medical_drivers collection for medical drivers
+        if unit_type == 'medical':
+            db.collection('medical_drivers').document(str(driver.id)).update(location_data)
+            logger.info(f"Synced medical driver {driver.id} location to Firestore (medical_drivers)")
+        else:
+            logger.info(f"Driver {driver.id} is not a medical driver, location not updated in Firestore.")
         return True
 
     except Exception as e:
@@ -93,7 +98,24 @@ def sync_report_status_to_firestore(report, report_type):
             }
             sync_driver_location_to_firestore(driver, on_duty=True)
 
+        # Update main reports collection
         db.collection(collection_name).document(str(report.id)).update(status_data)
+        print(f"🔄 Updated {collection_name} document {report.id} with status: {report.status}")
+        
+        # ALSO UPDATE HOSPITAL_INBOX for medical reports so dashboard sees changes
+        if report_type == 'medical' and hasattr(report, 'assigned_hospital') and report.assigned_hospital:
+            try:
+                hospital_id = report.assigned_hospital.hospital_id
+                print(f"🏥 Updating hospital_inbox for hospital {hospital_id}, report {report.id} with status: {report.status}")
+                db.collection('hospital_inbox').document(str(hospital_id)).collection('reports').document(str(report.id)).update(status_data)
+                print(f"✅ Successfully updated hospital_inbox for hospital {hospital_id}")
+                logger.info(f"Updated hospital_inbox for hospital {hospital_id} with medical report {report.id} status")
+            except Exception as hospital_error:
+                print(f"❌ Failed to update hospital_inbox: {hospital_error}")
+                logger.warning(f"Failed to update hospital_inbox: {hospital_error}")
+        else:
+            print(f"ℹ️ Not updating hospital_inbox - report_type: {report_type}, has assigned_hospital: {hasattr(report, 'assigned_hospital') and report.assigned_hospital}")
+        
         logger.info(f"Synced {report_type} report {report.id} status to Firestore")
         return True
 
@@ -225,13 +247,14 @@ def remove_driver_from_duty(driver_id):
         return False
 
     try:
-        db.collection('unit_locations').document(str(driver_id)).update({
+        # Try to update medical_drivers first
+        db.collection('medical_drivers').document(str(driver_id)).update({
             'status': 'available',
             'last_updated': firestore.SERVER_TIMESTAMP,
         })
-        logger.info(f"Updated driver {driver_id} status to available in Firestore")
+        logger.info(f"Updated medical driver {driver_id} status to available in Firestore (medical_drivers)")
         return True
 
     except Exception as e:
-        logger.error(f"Failed to update driver status in Firestore: {e}")
+        logger.error(f"Failed to update medical driver status in Firestore: {e}")
         return False

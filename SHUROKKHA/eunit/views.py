@@ -25,6 +25,9 @@ class EunitLoginView(APIView):
     """
     Login view for emergency unit drivers (eunitDriver)
     """
+    authentication_classes = []  # No authentication required for login
+    permission_classes = []      # No permissions required for login
+    
     def post(self, request):
         username = request.data.get('username')
         password = request.data.get('password')
@@ -37,7 +40,13 @@ class EunitLoginView(APIView):
         try:
             # Find the eunit driver
             driver = eunitDriver.objects.get(username=username)
+            print(f"🔍 Found driver: {driver.username} (ID: {driver.id})")
+            print(f"🔐 Stored password in DB: '{driver.password}'")
+            print(f"📥 Input password from API: '{password}'")
+            print(f"🔢 Input password length: {len(password)}")
+            print(f"🔢 Stored password length: {len(driver.password)}")
         except eunitDriver.DoesNotExist:
+            print(f"❌ Driver not found for username: {username}")
             return Response({
                 'error': 'Invalid credentials'
             }, status=status.HTTP_401_UNAUTHORIZED)
@@ -45,14 +54,42 @@ class EunitLoginView(APIView):
         # Check password - need to hash it if it's plain text in database
         if driver.password.startswith('pbkdf2_'):
             # Password is already hashed
+            print("🔒 Password in DB is hashed, using check_password()")
+            print(f"🔐 Hashed password starts with: {driver.password[:50]}...")
+            
+            # Test if input password when hashed matches stored hash
             password_valid = check_password(password, driver.password)
+            print(f"✅ check_password('{password}', stored_hash) = {password_valid}")
+            
+            # TEMPORARY DEBUG: Let's also see what the input looks like when hashed
+            temp_hash = make_password(password)
+            print(f"🧪 If we hash input '{password}', we get: {temp_hash[:50]}...")
+            
+            # TEMPORARY DEBUG: Check if the common passwords work
+            if not password_valid:
+                common_passwords = ['eunit123', 'password', '123456', 'admin']
+                for test_pwd in common_passwords:
+                    if check_password(test_pwd, driver.password):
+                        print(f"🔍 FOUND: The correct password for {username} is '{test_pwd}'")
+                        break
+                else:
+                    print(f"❌ None of the common passwords work for {username}")
+                    
         else:
             # Password is plain text, check directly (for development)
+            print("🔓 Password in DB is plain text, comparing directly")
+            print(f"📝 Input password: '{password}'")
+            print(f"📝 Stored password: '{driver.password}'")
             password_valid = (password == driver.password)
-            # Hash the password for future use
-            driver.password = make_password(password)
-            driver.save()
+            if password_valid:
+                print("✅ Plain text passwords match, hashing for future use")
+                # Hash the password for future use
+                driver.password = make_password(password)
+                driver.save()
+            else:
+                print("❌ Plain text passwords don't match")
 
+        print(f"🎯 Password validation result: {password_valid}")
         if not password_valid:
             return Response({
                 'error': 'Invalid credentials'
@@ -383,31 +420,49 @@ class UpdateAvailabilityView(APIView):
             # Get the actual driver from database for queries
             driver = eunitDriver.objects.get(id=user_wrapper.id)
             
+
             is_available = request.data.get('is_available')
             latitude = request.data.get('latitude')
             longitude = request.data.get('longitude')
+
+            print(f"[DEBUG] Received is_available: {is_available} (type: {type(is_available)})")
 
             if is_available is None:
                 return Response({
                     'error': 'is_available field is required'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
+            # Robust type handling for is_available
+            if isinstance(is_available, str):
+                is_available = is_available.lower() == 'true' or is_available == '1'
+            elif isinstance(is_available, int):
+                is_available = bool(is_available)
+
+            print(f"[DEBUG] Parsed is_available: {is_available} (type: {type(is_available)})")
+
             # Update availability
-            driver.is_available = bool(is_available)
-            
+            driver.is_available = is_available
+
             # Update location if provided
             if latitude is not None and longitude is not None:
                 driver.latitude = float(latitude)
                 driver.longitude = float(longitude)
-            
+
+
             driver.save()
 
-            # Sync to Firestore
+            # Sync to Firestore (medical_drivers)
             try:
-                sync_driver_location_to_firestore(driver, is_available=bool(is_available))
+                from SHUROKKHA.firebase_config import db
+                db.collection('medical_drivers').document(str(driver.id)).update({
+                    'is_available': is_available,
+                    'latitude': driver.latitude,
+                    'longitude': driver.longitude,
+                    'status': 'available' if is_available else 'unavailable',
+                    'updated_at': None  # Optionally set to server timestamp if needed
+                })
             except Exception as e:
-                # Log the error but don't fail the request
-                print(f"Firestore sync failed: {e}")
+                print(f"Firestore medical_drivers update failed: {e}")
 
             return Response({
                 'message': 'Availability updated successfully',

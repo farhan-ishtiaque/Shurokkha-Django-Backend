@@ -24,6 +24,7 @@ from firebase_admin import firestore
 from geopy.distance import geodesic as geopy_distance
 from SHUROKKHA.firebase_config import db
 import json
+import traceback
 @login_required
 def register_hospital(request):
     if request.user.role != 'admin':
@@ -51,6 +52,50 @@ def register_hospital(request):
         form = HospitalForm()
 
     return render(request, 'login/register_hospital.html', {'form': form})
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+from Login.utils import predict_image  # Fixed import path
+
+@csrf_exempt
+@require_POST
+def verify_police_report_ml(request):
+    """
+    ML verification for police report: returns 'real' or 'fake'
+    Expects JSON: { "report_id": <id> }
+    """
+    try:
+        data = json.loads(request.body)
+        report_id = data.get("report_id")
+        if not report_id:
+            return JsonResponse({"success": False, "error": "Missing report_id"}, status=400)
+
+        # Get the police report and its image
+        report = PoliceReport.objects.get(id=report_id)
+        if not report.media_file:
+            return JsonResponse({"success": False, "error": "No image attached to this report"}, status=400)
+
+        image_path = report.media_file.path  # assumes FileField/ImageField
+        predicted_class, confidence = predict_image(image_path)   # returns (class, confidence)
+        
+        # CORRECT MAPPING: 0=fake, 1=genuine
+        prediction = "fake" if predicted_class == 0 else "genuine"
+        
+        print(f"🤖 Raw ML output: pred_class={predicted_class}, confidence={confidence}")
+        print(f"🔍 Interpreted as: {prediction} ({confidence:.2%})")
+        
+        result = {
+            "prediction": prediction,
+            "confidence": confidence,
+            "predicted_class": predicted_class
+        }
+        
+        return JsonResponse({"success": True, "result": result})
+
+    except PoliceReport.DoesNotExist:
+        return JsonResponse({"success": False, "error": "Report not found"}, status=404)
+    except Exception as e:
+        traceback.print_exc()
+        return JsonResponse({"success": False, "error": str(e)}, status=500)
 @login_required
 def hospital_list(request):
     if request.user.role != 'admin':

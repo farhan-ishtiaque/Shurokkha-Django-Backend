@@ -123,7 +123,7 @@ def update_status(request):
             # If accepted, set assigned_station_id
             if new_status == 'accepted' and report.assigned_station:
                 update_data['assigned_station_id'] = report.assigned_station.station_id
-            doc_ref.update(update_data)
+            doc_ref.set(update_data, merge=True)
             print(f"✅ Firestore updated for report {report.id}")
         except Exception as e:
             print(f"❌ Firestore update error: {e}")

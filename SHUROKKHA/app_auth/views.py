@@ -232,25 +232,41 @@ def register_user(request):
 
 @api_view(['POST'])
 def login_user(request):
-    username = request.data.get('username')
+    # Accept both 'username' and 'phone_number' for backwards compatibility
+    username = request.data.get('username') or request.data.get('phone_number')
     password = request.data.get('password')
 
+    print(f"🔐 Login attempt - Username/Phone: {username}, Password provided: {'Yes' if password else 'No'}")
+    print(f"🔍 Request data received: {request.data}")
+
     if not username or not password:
-        return Response({'error': 'Username and password required'}, status=status.HTTP_400_BAD_REQUEST)
+        print("❌ Missing username/phone or password")
+        return Response({'error': 'Username/phone number and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        user = AppUser.objects.get(username=username)
+        # Try to find user by username first, then by phone_number
+        try:
+            user = AppUser.objects.get(username=username)
+            print(f"✅ User found by username: {user.username}")
+        except AppUser.DoesNotExist:
+            # If not found by username, try phone_number
+            user = AppUser.objects.get(phone_number=username)
+            print(f"✅ User found by phone_number: {user.phone_number}")
     except AppUser.DoesNotExist:
+        print(f"❌ No user found with username/phone: {username}")
         return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
     # Check password
     if not check_password(password, user.password):
+        print(f"❌ Password check failed for user: {user.username}")
         return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
     
     #Get or create token
     token, created = AppUserToken.objects.get_or_create(user=user)
+    print(f"🔑 Token {'created' if created else 'retrieved'} for user: {user.username}")
 
-    return Response({
+    response_data = {
+        'success': True,  # Add explicit success flag for mobile compatibility
         'message': 'Login successful',
         'token': token.key,
         'user': {
@@ -276,17 +292,24 @@ def login_user(request):
 
 
         }
-    }, status=status.HTTP_200_OK)
+    }
+    
+    print(f"✅ Sending successful login response for user: {user.username}")
+    print(f"📤 Response data: success={response_data['success']}, message='{response_data['message']}', token_length={len(response_data['token'])}")
+    
+    return Response(response_data, status=status.HTTP_200_OK)
 
 
 
 
 @api_view(['GET'])
 def user_profile(request):
-    token_key = request.headers.get('Authorization')
+    auth_header = request.headers.get('Authorization')
 
-    if not token_key:
-        return Response({'error': 'Authorization token missing'}, status=status.HTTP_401_UNAUTHORIZED)
+    if not auth_header or not auth_header.startswith('Token '):
+        return Response({'error': 'Missing or invalid token format'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    token_key = auth_header.replace('Token ', '').strip()
 
     try:
         token = AppUserToken.objects.get(key=token_key)
@@ -302,10 +325,12 @@ def user_profile(request):
 
 @api_view(['POST'])
 def update_user_info(request):
-    token_key = request.headers.get('Authorization')
+    auth_header = request.headers.get('Authorization')
 
-    if not token_key:
-        return Response({'error': 'Authorization token missing'}, status=status.HTTP_401_UNAUTHORIZED)
+    if not auth_header or not auth_header.startswith('Token '):
+        return Response({'error': 'Missing or invalid token format'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    token_key = auth_header.replace('Token ', '').strip()
 
     try:
         token = AppUserToken.objects.get(key=token_key)
@@ -344,9 +369,11 @@ def update_user_info(request):
 # Set and get home address
 @api_view(['GET'])
 def get_home_address(request):
-    token_key = request.headers.get('Authorization')
-    if not token_key:
-        return Response({'error': 'Authorization token missing'}, status=401)
+    auth_header = request.headers.get('Authorization')
+    if not auth_header or not auth_header.startswith('Token '):
+        return Response({'error': 'Missing or invalid token format'}, status=401)
+
+    token_key = auth_header.replace('Token ', '').strip()
 
     try:
         token = AppUserToken.objects.get(key=token_key)
@@ -363,9 +390,11 @@ def get_home_address(request):
 
 @api_view(['POST'])
 def set_home_address(request):
-    token_key = request.headers.get('Authorization')
-    if not token_key:
-        return Response({'error': 'Authorization token missing'}, status=401)
+    auth_header = request.headers.get('Authorization')
+    if not auth_header or not auth_header.startswith('Token '):
+        return Response({'error': 'Missing or invalid token format'}, status=401)
+
+    token_key = auth_header.replace('Token ', '').strip()
 
     try:
         token = AppUserToken.objects.get(key=token_key)
@@ -392,9 +421,11 @@ def set_home_address(request):
 # Emergency Contact and Health Info APIs
 @api_view(['GET'])
 def get_emergency_info(request):
-    token_key = request.headers.get('Authorization')
-    if not token_key:
-        return Response({'error': 'Authorization token missing'}, status=401)
+    auth_header = request.headers.get('Authorization')
+    if not auth_header or not auth_header.startswith('Token '):
+        return Response({'error': 'Missing or invalid token format'}, status=401)
+
+    token_key = auth_header.replace('Token ', '').strip()
 
     try:
         token = AppUserToken.objects.get(key=token_key)
@@ -414,9 +445,11 @@ def get_emergency_info(request):
 
 @api_view(['POST'])
 def update_emergency_info(request):
-    token_key = request.headers.get('Authorization')
-    if not token_key:
-        return Response({'error': 'Authorization token missing'}, status=401)
+    auth_header = request.headers.get('Authorization')
+    if not auth_header or not auth_header.startswith('Token '):
+        return Response({'error': 'Missing or invalid token format'}, status=401)
+
+    token_key = auth_header.replace('Token ', '').strip()
 
     try:
         token = AppUserToken.objects.get(key=token_key)

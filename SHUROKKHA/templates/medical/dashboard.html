@@ -97,11 +97,27 @@
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
 
 <script>
+// Escape HTML to prevent template string errors
+function escapeHTML(str) {
+  return String(str).replace(/[&<>"']/g, function(m) {
+    return ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[m];
+  });
+}
 const firebaseConfig = {
-  apiKey: "AIzaSyCAjy_k2A_av7SDX2s40j5LDDHo9C23A0U",
-  authDomain: "shurokkha-d4430.firebaseapp.com",
-  projectId: "shurokkha-d4430",
-};
+      apiKey: "AIzaSyBOBkaOREVpmD8KaaqUtFiWynwwD_8KVXg",
+      authDomain: "shurokka-new.firebaseapp.com",
+      projectId: "shurokka-new",
+      storageBucket: "shurokka-new.firebasestorage.app",
+      messagingSenderId: "989370344793",
+      appId: "1:989370344793:web:31ed648be0d225ce921848",
+      measurementId: "G-FT5FBK3CP5"
+    };
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
@@ -327,24 +343,24 @@ inboxRef.onSnapshot(snapshot => {
     card.setAttribute("data-report-id", r.report_id);
     card.innerHTML = `
       <div class="d-flex justify-content-between align-items-start">
-        <h6>${r.description}</h6>
+        <h6>${escapeHTML(r.description)}</h6>
         <small class="text-muted">${getTimeAgo(timestamp)}</small>
       </div>
-      <p class="mb-1"><strong>Address:</strong> ${r.address}</p>
-      <p class="mb-1"><strong>AI Category:</strong> ${r.category}</p>
-      <p class="mb-1"><strong>Status:</strong> <span class="status-badge status-${r.status}">${r.status}</span></p>
+      <p class="mb-1"><strong>Address:</strong> ${escapeHTML(r.address)}</p>
+      <p class="mb-1"><strong>AI Category:</strong> ${escapeHTML(r.category)}</p>
+      <p class="mb-1"><strong>Status:</strong> <span class="status-badge status-${escapeHTML(r.status)}">${escapeHTML(r.status)}</span></p>
       <div class="mb-2">
-        <button class="btn btn-sm btn-outline-info" onclick="showUserInfo('${r.user_id}')">👤 View User</button>
+        <button class="btn btn-sm btn-outline-info" onclick="showUserInfo('${escapeHTML(r.user_id)}')">👤 View User</button>
         <div class="assign-button-container">
           ${r.assigned_driver_name ? `
             <span class="badge bg-success">
-              ✅ Assigned to: ${r.assigned_driver_name}${r.assigned_driver_unit_id ? ` (Unit ${r.assigned_driver_unit_id})` : ''}
+              ✅ Assigned to: ${escapeHTML(r.assigned_driver_name)}${r.assigned_driver_unit_id ? ` (Unit ${escapeHTML(r.assigned_driver_unit_id)})` : ''}
             </span>` : `
-            <button class="btn btn-sm btn-outline-warning" onclick="showAssignDriverModal('${r.report_id}')">🚑 Assign Driver</button>
+            <button class="btn btn-sm btn-outline-warning" onclick="showAssignDriverModal('${escapeHTML(r.report_id)}')">🚑 Assign Driver</button>
           `}
         </div>
       </div>
-      <select class="form-select form-select-sm" onchange="updateStatus('${r.report_id}', this.value)">
+      <select class="form-select form-select-sm" onchange="updateStatus('${escapeHTML(r.report_id)}', this.value)">
         <option selected disabled>Change Status</option>
         <option value="accepted">Accepted</option>
         <option value="completed">Completed</option>

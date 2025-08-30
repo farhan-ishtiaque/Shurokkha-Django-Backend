@@ -179,7 +179,10 @@ AUTHENTICATION_BACKENDS = [
 
 #Farhan-Eigula ami add korsi for Flutter and CloudFlared link, pull er shomoi jhamela dile add these too
 CSRF_TRUSTED_ORIGINS = [
-    "https://tale-rio-pig-grey.trycloudflare.com",  # Replace with your current tunnel domain
+    "https://*.trycloudflare.com",  # ✅ Added https:// scheme for Django 4.0+ compatibility
+    "http://*.trycloudflare.com",   # ✅ Added http:// scheme as well
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
 ]
 
 OPENROUTER_API_KEY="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"
