@@ -7,7 +7,6 @@ env/
 env310/
 depface_env/
 
-
 # Ignore Django migrations (optional, if you regenerate them)
 *.sqlite3
 *.log
@@ -23,8 +22,9 @@ Thumbs.db
 # Ignore environment files
 .env
 
-
 # Firebase key (sensitive)
 serviceAccountKey.json
 SHUROKKHA/serviceAccountKey.json
+shurokkha-d4430-firebase-adminsdk-fbsvc-e310e76343.json
+SHUROKKHA/shurokkha-d4430-firebase-adminsdk-fbsvc-e310e76343.json
 ml_model/model.safetensors
