@@ -27,3 +27,4 @@ Thumbs.db
 # Firebase key (sensitive)
 serviceAccountKey.json
 SHUROKKHA/serviceAccountKey.json
+ml_model/model.safetensors
